@@ -90,7 +90,7 @@ export function FleetConsole({
             type="button"
             className="tactile-key"
             data-active={focus?.id === node.id}
-            style={{ background: KEY_COLORS[node.id] }}
+            style={{ background: KEY_COLORS[node.id] ?? node.color }}
             onClick={() => onFocus(node.id)}
             aria-pressed={focus?.id === node.id}
             aria-label={`${node.name} (${i + 1})`}

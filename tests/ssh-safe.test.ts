@@ -19,8 +19,11 @@ describe("ssh safety", () => {
     assert.equal(isSafeService("nginx; reboot"), false);
     assert.throws(() => assertSafeSshTarget("palash", "../etc", 22));
     assert.equal(isSafeIdentityFile("/home/palash/.ssh/id_ed25519"), true);
+    assert.equal(isSafeIdentityFile("~/.ssh/id_ed25519"), true);
     assert.equal(isSafeIdentityFile("-oProxyCommand=id"), false);
     assert.equal(isSafeIdentityFile("id_ed25519\n-oProxyCommand=id"), false);
+    assert.equal(isSafeIdentityFile("../../etc/passwd"), false);
+    assert.equal(isSafeIdentityFile("/tmp/id;reboot"), false);
   });
 
   test("control sockets stay inside data/ssh with 0700", () => {

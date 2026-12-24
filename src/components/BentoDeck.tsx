@@ -24,7 +24,7 @@ export function BentoDeck({
   const labels = Object.fromEntries(linux.map((n) => [n.id, n.shortName]));
   const series = Object.fromEntries(linux.map((n) => [n.id, history[n.id] ?? []]));
   const metrics = focus?.status === "offline" ? null : focus?.metrics;
-  const gpuHost = focus?.id === "omen" ? focus : nodes.find((n) => n.id === "omen");
+  const gpuHost = focus?.metrics?.gpu ? focus : nodes.find((n) => n.metrics?.gpu);
 
   return (
     <div className="bento">
@@ -111,7 +111,7 @@ export function BentoDeck({
             </div>
           </div>
         ) : (
-          <p className="muted">GPU telemetry appears when the HP Omen PC is online.</p>
+          <p className="muted">GPU telemetry appears when a GPU-enabled host is online.</p>
         )}
       </article>
 

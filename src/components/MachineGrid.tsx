@@ -61,8 +61,8 @@ function linuxMetrics(node: NodeSnapshot) {
       <Metric label="CPU" value={pct(m.cpuPct)} bar={m.cpuPct} />
       <Metric label="RAM" value={pct(ram)} bar={ram} />
       <Metric label="DISK" value={pct(disk)} bar={disk} />
-      {node.id === "omen" ? (
-        <Metric label="GPU" value={pct(m.gpu?.utilPct)} bar={m.gpu?.utilPct ?? 0} />
+      {m.gpu ? (
+        <Metric label="GPU" value={pct(m.gpu.utilPct)} bar={m.gpu.utilPct} />
       ) : node.id === "rpi" ? (
         <Metric label="TEMP" value={temp(m.tempC)} bar={Math.min(100, ((m.tempC ?? 0) / 85) * 100)} />
       ) : (
@@ -72,7 +72,7 @@ function linuxMetrics(node: NodeSnapshot) {
           bar={Math.min(100, (m.load1 / Math.max(1, m.cores)) * 100)}
         />
       )}
-      {node.id === "omen" ? <Metric label="TEMP" value={temp(m.tempC)} bar={Math.min(100, ((m.tempC ?? 0) / 95) * 100)} /> : null}
+      {m.gpu ? <Metric label="TEMP" value={temp(m.tempC)} bar={Math.min(100, ((m.tempC ?? 0) / 95) * 100)} /> : null}
       {node.id === "oracle" ? (
         <Metric
           label="SVC"
@@ -80,8 +80,9 @@ function linuxMetrics(node: NodeSnapshot) {
           bar={(activeServices / Math.max(1, m.services.length)) * 100}
         />
       ) : null}
-      {node.id === "aws" ? <Metric label="UP" value={uptime(m.uptimeSec)} /> : null}
-      {node.id === "rpi" ? <Metric label="UP" value={uptime(m.uptimeSec)} /> : null}
+      {node.id === "aws" || node.id === "rpi" || (node.id !== "omen" && node.id !== "oracle") ? (
+        <Metric label="UP" value={uptime(m.uptimeSec)} />
+      ) : null}
     </div>
   );
 }
@@ -127,7 +128,7 @@ export function MachineGrid({
         >
           <div className="machine-card-top">
             <div className="machine-icon" data-phone={node.kind === "android" ? "true" : undefined}>
-              <NodeIcon id={node.id} />
+              <NodeIcon id={node.id} icon={node.icon} photo={node.photo} />
             </div>
             <span className="machine-status" data-status={node.status}>
               {node.status}

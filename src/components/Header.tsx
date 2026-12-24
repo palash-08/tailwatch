@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { istClock } from "../lib/format";
-import { RefreshIcon, SearchIcon } from "./Icons";
+import { RefreshIcon, SearchIcon, ShieldIcon } from "./Icons";
 
 const LINKS = [
   { id: "fleet", label: "Fleet" },
@@ -30,6 +30,7 @@ export function Header({
   refreshing,
   onSearch,
   onRefresh,
+  onAdmin,
 }: {
   online: number;
   total: number;
@@ -38,6 +39,7 @@ export function Header({
   refreshing: boolean;
   onSearch: () => void;
   onRefresh: () => void;
+  onAdmin: () => void;
 }) {
   const [stuck, setStuck] = useState(false);
   const [clock, setClock] = useState(istClock());
@@ -135,6 +137,10 @@ export function Header({
         <span className="clock-pill">
           {locationLabel} · {clock} IST
         </span>
+        <button className="admin-pill" type="button" onClick={onAdmin} aria-label="Admin">
+          <ShieldIcon />
+          <span>Admin</span>
+        </button>
         <button className="icon-btn" type="button" onClick={onSearch} aria-label="Search">
           <SearchIcon />
         </button>

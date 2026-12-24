@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { FleetSnapshot, NodeSnapshot } from "./types.js";
 
 const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
@@ -21,11 +22,33 @@ function header(headers: Record<string, unknown>, name: string): string {
   return typeof direct === "string" ? direct : "";
 }
 
-export function isAdminRequest(headers: Record<string, unknown>): boolean {
-  const expected = process.env.ADMIN_TOKEN;
+export function adminTokenConfigured(): boolean {
+  return Boolean(process.env.ADMIN_TOKEN && process.env.ADMIN_TOKEN.trim());
+}
+
+export function tokensEqual(provided: string, expected: string): boolean {
+  const left = createHash("sha256").update(provided).digest();
+  const right = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(left, right);
+}
+
+export function presentedAdminToken(headers: Record<string, unknown>): string {
   const auth = header(headers, "authorization");
   const headerToken = header(headers, "x-admin-token");
-  if (expected && (auth === `Bearer ${expected}` || headerToken === expected)) return true;
+  if (auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
+  return headerToken.trim();
+}
+
+export function isAdminTokenValid(headers: Record<string, unknown>): boolean {
+  const expected = process.env.ADMIN_TOKEN?.trim() ?? "";
+  if (!expected) return false;
+  const provided = presentedAdminToken(headers);
+  if (!provided) return false;
+  return tokensEqual(provided, expected);
+}
+
+export function isAdminRequest(headers: Record<string, unknown>): boolean {
+  if (isAdminTokenValid(headers)) return true;
 
   if (process.env.TRUST_CLOUDFLARE_ACCESS === "true") {
     const cf = header(headers, "cf-access-authenticated-user-email");

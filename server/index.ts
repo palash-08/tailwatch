@@ -2,12 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
+import { registerAdminRoutes } from "./admin.js";
 import { loadConfig, nodeById } from "./config.js";
-import { collectFleet } from "./collectors/fleet.js";
+import { collectFleet, pruneFleetState } from "./collectors/fleet.js";
 import { seedDemoHistory } from "./collectors/demo.js";
 import { applyPrivacy, isAdminRequest } from "./privacy.js";
 import { HistoryStore } from "./store.js";
-import type { FleetSnapshot } from "./types.js";
+import type { FleetSnapshot, NodeConfig } from "./types.js";
 
 loadDotEnv();
 
@@ -45,6 +46,30 @@ async function refresh(): Promise<FleetSnapshot> {
   } finally {
     collecting = null;
   }
+}
+
+async function applyNodes(nodes: NodeConfig[]): Promise<FleetSnapshot> {
+  if (collecting) {
+    try {
+      await collecting;
+    } catch {
+      /* continue with the new inventory */
+    }
+  }
+  config.nodes = nodes;
+  const ids = nodes.map((n) => n.id);
+  store.retain(ids);
+  pruneFleetState(ids);
+  if (config.demo) {
+    for (const node of nodes) {
+      if (node.kind === "linux" && store.size(node.id) === 0) {
+        const seeded = seedDemoHistory({ ...config, nodes: [node] });
+        store.seed(node.id, seeded[node.id] ?? []);
+      }
+    }
+  }
+  latest = null;
+  return refresh();
 }
 
 function broadcast(snap: FleetSnapshot): void {
@@ -121,6 +146,11 @@ app.get("/api/health", async () => ({
   authRequired: Boolean(process.env.ADMIN_TOKEN),
   generatedAt: latest?.generatedAt ?? null,
 }));
+
+registerAdminRoutes(app, {
+  getConfig: () => config,
+  applyNodes,
+});
 
 app.get("/api/snapshot", async (req) => {
   const snap = latest ?? (await refresh());

@@ -38,6 +38,8 @@ describe("live API privacy", () => {
         PUBLIC_REDACT_IPS: "true",
         HISTORY_PATH: "",
         ADMIN_TOKEN: "test-admin-token",
+        MACHINES_PATH: "/tmp/tailwatch-missing-machines.json",
+        CONFIG_PATH: "./config.example.yaml",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

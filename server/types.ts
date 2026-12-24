@@ -2,6 +2,9 @@ export type NodeKind = "linux" | "android";
 export type NodeStatus = "online" | "offline" | "degraded";
 export type CollectMode = "ssh" | "local";
 export type PathKind = "direct" | "derp" | "unknown";
+export type LinuxIcon = "laptop" | "server" | "cloud" | "pi" | "generic";
+export type PhonePhoto = "oneplus-12-white" | "galaxy-s22-white" | "generic-phone";
+export type ColorPreset = "#d6adf2" | "#61c985" | "#e3b866" | "#8fd4a4" | "#74b9ff" | "#ee9a7d";
 
 export interface DiskMount {
   mount: string;
@@ -93,6 +96,8 @@ export interface NodeSnapshot {
   kind: NodeKind;
   color: string;
   subtitle: string;
+  icon?: LinuxIcon | PhonePhoto;
+  photo?: PhonePhoto;
   status: NodeStatus;
   lastSeen: string | null;
   error: string | null;
@@ -131,14 +136,22 @@ export interface NodeConfig {
   kind: NodeKind;
   color: string;
   subtitle: string;
+  icon?: LinuxIcon | PhonePhoto;
+  photo?: PhonePhoto;
   mode?: CollectMode;
   host?: string;
   user?: string;
   port?: number;
   identityFile?: string;
   gpu?: boolean;
+  docker?: boolean;
   services?: string[];
   tailscaleName?: string;
+}
+
+export interface MachinesFile {
+  version: 1;
+  nodes: NodeConfig[];
 }
 
 export interface AppConfig {

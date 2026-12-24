@@ -49,10 +49,32 @@ Environment variables in `.env` override YAML:
 | `POLL_INTERVAL_MS` | Collector interval, default 10000 |
 | `HISTORY_PATH` | JSON history file, default `./data/history.json` |
 | `CONFIG_PATH` | YAML inventory path, default `./config.yaml` |
+| `MACHINES_PATH` | Live inventory path, default `./data/machines.json` |
 
 If the Tailscale API is unset, the collector falls back to `tailscale status --json` on the host.
 
 Never commit `.env`, `config.yaml`, SSH private keys, or files under `data/`.
+
+## Web Admin Panel
+
+Set `ADMIN_TOKEN` in `.env` before using the website admin panel. If the token is missing, every admin read and write returns `503` with `ADMIN_TOKEN must be configured in .env to use the web admin panel`.
+
+Open **Admin** in the header, or run `Manage machines (Admin)` from `⌘K`. Unlock with the token; it is stored in `sessionStorage` only. From the panel you can add, edit, reorder, test, and remove machines, discover Tailscale peers, export `machines.json`, or reset to the default six-machine seed.
+
+Saves write `data/machines.json` atomically and hot-reload the collector. The dashboard updates over SSE with no process restart. Public visitors still see the same redaction rules: Tailscale IPs, hostnames, SSH usernames, and process command lines stay hidden when `PUBLIC_REDACT_IPS=true`.
+
+Admin routes:
+
+- `GET /api/admin/status`
+- `GET|POST /api/admin/machines`
+- `GET|PUT|PATCH|DELETE /api/admin/machines/:id`
+- `POST /api/admin/machines/reorder`
+- `POST /api/admin/machines/test`
+- `POST /api/admin/machines/reset`
+- `GET /api/admin/machines/export`
+- `GET /api/admin/tailscale/discover`
+
+Send `Authorization: Bearer $ADMIN_TOKEN` or `X-Admin-Token`.
 
 ## SSH
 
@@ -101,3 +123,4 @@ docker compose up --build -d
 - `R` refreshes
 - Escape closes the palette or node drawer
 - Unlock admin details from the command palette when `ADMIN_TOKEN` is set
+- Open **Admin** or `Manage machines (Admin)` to edit the live inventory

@@ -22,6 +22,7 @@ export function CommandPalette({
   onRange,
   onUnlock,
   onLock,
+  onAdmin,
 }: {
   open: boolean;
   nodes: NodeSnapshot[];
@@ -35,6 +36,7 @@ export function CommandPalette({
   onRange: (range: RangeKey) => void;
   onUnlock: (token: string) => void;
   onLock: () => void;
+  onAdmin: () => void;
 }) {
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
@@ -51,6 +53,7 @@ export function CommandPalette({
         run: () => onOpenNode(n.id),
       })),
       { id: "refresh", label: "Refresh now", hint: "R", keywords: "reload", run: onRefresh },
+      { id: "admin", label: "Manage machines (Admin)", keywords: "admin machines inventory", run: onAdmin },
       { id: "privacy", label: "Toggle IP redaction", keywords: "privacy mask", run: onTogglePrivacy },
       { id: "range-15m", label: "History range 15m", keywords: "chart", run: () => onRange("15m") },
       { id: "range-1h", label: "History range 1h", keywords: "chart", run: () => onRange("1h") },
@@ -75,7 +78,7 @@ export function CommandPalette({
     return needle
       ? list.filter((c) => `${c.label} ${c.hint ?? ""} ${c.keywords ?? ""}`.toLowerCase().includes(needle))
       : list;
-  }, [nodes, q, admin, authRequired, onOpenNode, onRefresh, onTogglePrivacy, onPoll, onRange, onLock]);
+  }, [nodes, q, admin, authRequired, onOpenNode, onRefresh, onTogglePrivacy, onPoll, onRange, onLock, onAdmin]);
 
   useEffect(() => {
     if (!open) {

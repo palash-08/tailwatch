@@ -14,6 +14,14 @@ import { collectTailscale } from "./tailscale.js";
 const prevNet = new Map<string, PrevNet>();
 const lastGood = new Map<string, NodeSnapshot>();
 
+function decorate(node: NodeConfig, snap: NodeSnapshot): NodeSnapshot {
+  return {
+    ...snap,
+    icon: node.icon,
+    photo: node.photo,
+  };
+}
+
 function statusOf(online: boolean, degraded: boolean): NodeStatus {
   if (!online) return "offline";
   if (degraded) return "degraded";
@@ -43,7 +51,14 @@ async function collectLinux(
         : await runSshProbe(config, node);
     const parsed = parseProbe(raw, prevNet.get(node.id) ?? null);
     prevNet.set(node.id, parsed.nextNet);
-    return { metrics: parsed.metrics, error: null };
+    const metrics = parsed.metrics
+      ? {
+          ...parsed.metrics,
+          containers: node.docker === false ? [] : parsed.metrics.containers,
+          gpu: node.gpu ? parsed.metrics.gpu : null,
+        }
+      : null;
+    return { metrics, error: null };
   } catch (err) {
     return {
       metrics: lastGood.get(node.id)?.metrics ?? null,
@@ -96,7 +111,7 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
           metrics: null,
         };
         if (online) lastGood.set(node.id, snap);
-        return snap;
+        return decorate(node, snap);
       }
 
       const { metrics, error } = linuxById.get(node.id) ?? { metrics: lastGood.get(node.id)?.metrics ?? null, error: "unreachable" };
@@ -118,7 +133,7 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
       };
       snap.status = statusOf(online, sshOnline ? degradedMetrics(snap) : Boolean(error && tsOnline));
       if (sshOnline) lastGood.set(node.id, snap);
-      return snap;
+      return decorate(node, snap);
   });
 
   return {
@@ -138,4 +153,14 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
 export function resetFleetState(): void {
   prevNet.clear();
   lastGood.clear();
+}
+
+export function pruneFleetState(keepIds: Iterable<string>): void {
+  const keep = new Set(keepIds);
+  for (const id of [...prevNet.keys()]) {
+    if (!keep.has(id)) prevNet.delete(id);
+  }
+  for (const id of [...lastGood.keys()]) {
+    if (!keep.has(id)) lastGood.delete(id);
+  }
 }
