@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createAdminMachine,
   deleteAdminMachine,
@@ -104,6 +104,7 @@ export function AdminPanel({
   const [confirmReset, setConfirmReset] = useState(false);
   const [peers, setPeers] = useState<DiscoverPeer[]>([]);
   const unlocked = Boolean(getAdminToken()) && status.authenticated;
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   async function reload() {
     const next = await fetchAdminStatus();
@@ -131,6 +132,10 @@ export function AdminPanel({
       .catch((err: unknown) => setMessage(err instanceof Error ? err.message : "admin unavailable"))
       .finally(() => setReady(true));
   }, [open]);
+
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [view, editingId, open]);
 
   const previewKind = kindOf(form);
 
@@ -312,7 +317,7 @@ export function AdminPanel({
             ×
           </button>
         </div>
-        <div className="drawer-body admin-body">
+        <div className="drawer-body admin-body" ref={bodyRef}>
           {ready && !status.adminEnabled ? (
             <p className="admin-note">
               ADMIN_TOKEN must be configured in .env to use the web admin panel. Set a token, restart the collector, then
@@ -630,13 +635,6 @@ export function AdminPanel({
                     </ul>
                   ) : null}
                   <div className="admin-form-actions">
-                    {test ? (
-                      <p className={test.ok ? "admin-ok" : "admin-error"}>
-                        {test.ok
-                          ? `Pass · ${Math.round(test.latencyMs)} ms${test.os ? ` · ${test.os}` : ""}${test.uptimeSec != null ? ` · up ${uptime(test.uptimeSec)}` : ""}`
-                          : `Fail · ${test.error ?? "unreachable"}`}
-                      </p>
-                    ) : null}
                     <div className="admin-toolbar">
                       <button className="landing-button landing-button-primary" type="submit" disabled={busy}>
                         {editingId ? "Save changes" : "Add machine"}

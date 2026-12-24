@@ -1509,6 +1509,7 @@ a {
 .admin-form {
   display: grid;
   gap: 12px;
+  padding-bottom: 72px;
 }
 
 .admin-unlock label,
@@ -1603,8 +1604,9 @@ a {
   bottom: 0;
   display: grid;
   gap: 10px;
-  padding: 12px 0 4px;
-  background: linear-gradient(transparent, #141414 18%);
+  padding: 12px 0 8px;
+  background: #141414;
+  box-shadow: 0 -12px 24px #141414;
 }
 
 .admin-form select {
