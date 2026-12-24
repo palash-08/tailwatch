@@ -4,5 +4,10 @@ dist-server
 .git
 data
 .env
+.env.*
+!.env.example
 config.yaml
+uploads
+screenshots
+artifacts
 *.log

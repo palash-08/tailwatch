@@ -1,5 +1,5 @@
 services:
-  tailnet-monitor:
+  tailwatch:
     build: .
     restart: unless-stopped
     ports:

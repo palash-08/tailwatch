@@ -1,12 +1,16 @@
-# Tailnet monitor
+# Tailwatch
 
 Self-hosted status dashboard for the palash.pro Tailnet: HP Omen PC, Oracle Cloud VM, AWS VM, Raspberry Pi 4, OnePlus 12, and Galaxy S22.
 
-Linux hosts are probed over SSH (or locally on the Oracle VM). Phones report Tailscale reachability only. The UI stays in demo mode until real hosts or Tailscale credentials are configured.
+Linux hosts are probed over SSH, or locally on the Oracle VM. Phones report Tailscale reachability only. The UI stays in demo mode until real hosts or Tailscale credentials are configured.
+
+Repository: [github.com/palash-08/tailwatch](https://github.com/palash-08/tailwatch)
 
 ## Quick start
 
 ```bash
+git clone https://github.com/palash-08/tailwatch.git
+cd tailwatch
 cp .env.example .env
 cp config.example.yaml config.yaml
 npm install
@@ -33,16 +37,22 @@ Environment variables in `.env` override YAML:
 
 | Variable | Purpose |
 | --- | --- |
+| `HOST` / `PORT` | Listen address, default `0.0.0.0:8787` |
 | `DEMO_MODE` | `true` serves live-ticking sample telemetry |
 | `PUBLIC_REDACT_IPS` | Hide Tailscale IPs and hostnames from public visitors |
 | `ADMIN_TOKEN` | Bearer token for unredacted details and refresh |
+| `TRUST_CLOUDFLARE_ACCESS` | Honor Cloudflare Access email only when the app is reachable solely through Access |
+| `ADMIN_EMAIL` | Allowed Cloudflare Access email when `TRUST_CLOUDFLARE_ACCESS=true` |
 | `TAILSCALE_API_KEY` | Tailscale API v2 access token |
 | `TAILSCALE_OAUTH_CLIENT_ID` / `TAILSCALE_OAUTH_CLIENT_SECRET` | OAuth alternative |
 | `TAILSCALE_TAILNET` | Tailnet name, or `-` for the default |
 | `POLL_INTERVAL_MS` | Collector interval, default 10000 |
 | `HISTORY_PATH` | JSON history file, default `./data/history.json` |
+| `CONFIG_PATH` | YAML inventory path, default `./config.yaml` |
 
 If the Tailscale API is unset, the collector falls back to `tailscale status --json` on the host.
+
+Never commit `.env`, `config.yaml`, SSH private keys, or files under `data/`.
 
 ## SSH
 
@@ -59,7 +69,7 @@ The probe reads `/proc`, `df`, thermal zones, `systemctl`, optional `docker stat
 
 ## Public domain on the Oracle Cloud VM
 
-1. Build and run the service (`systemd` unit in `deploy/tailnet-monitor.service`).
+1. Build and run the service with `deploy/tailwatch.service`.
 2. Point `status.palash.pro` at the VM.
 3. Install the nginx site from `deploy/nginx.conf`. Disable buffering on `/api/stream`.
 4. Issue a certificate with Certbot.
@@ -69,8 +79,12 @@ The probe reads `/proc`, `df`, thermal zones, `systemctl`, optional `docker stat
 Docker:
 
 ```bash
+cp .env.example .env
+cp config.example.yaml config.yaml
 docker compose up --build -d
 ```
+
+`mode: local` inside Docker reads the container filesystem. For host metrics on the Oracle VM, run the systemd unit instead of Docker.
 
 ## API
 

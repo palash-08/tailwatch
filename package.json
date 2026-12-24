@@ -1,5 +1,5 @@
 {
-  "name": "tailnet-monitor",
+  "name": "tailwatch",
   "version": "1.0.0",
   "private": true,
   "description": "Self-hosted Tailnet monitoring dashboard for palash.pro",
