@@ -24,7 +24,16 @@ export function RefreshIcon() {
   );
 }
 
+const PHONE_PHOTOS: Record<string, string> = {
+  oneplus: "/phones/oneplus-12-white-back.png",
+  galaxy: "/phones/galaxy-s22-white-back.png",
+};
+
 export function NodeIcon({ id }: { id: string }) {
+  const photo = PHONE_PHOTOS[id];
+  if (photo) {
+    return <img className="machine-photo" src={photo} alt="" draggable={false} />;
+  }
   if (id === "omen") {
     return (
       <svg viewBox="0 0 64 64" aria-hidden="true">

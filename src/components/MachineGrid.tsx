@@ -126,7 +126,7 @@ export function MachineGrid({
           aria-label={`${node.name}, ${node.status}`}
         >
           <div className="machine-card-top">
-            <div className="machine-icon">
+            <div className="machine-icon" data-phone={node.kind === "android" ? "true" : undefined}>
               <NodeIcon id={node.id} />
             </div>
             <span className="machine-status" data-status={node.status}>
