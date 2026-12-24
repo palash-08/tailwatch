@@ -348,6 +348,7 @@ export function AdminPanel({
 
           {unlocked ? (
             <>
+              {view === "list" ? (
               <div className="admin-toolbar">
                 <button className="chip" type="button" onClick={() => startAdd("linux")}>
                   + Add machine
@@ -387,6 +388,7 @@ export function AdminPanel({
                   Lock / Sign out
                 </button>
               </div>
+              ) : null}
               {message ? <p className="admin-error">{message}</p> : null}
 
               {view === "list" ? (
@@ -484,6 +486,18 @@ export function AdminPanel({
                       <h3>{form.name || "Machine name"}</h3>
                       <p className="sub">{form.subtitle || "Subtitle"}</p>
                     </div>
+                  </div>
+                  <div className="admin-toolbar">
+                    <button className="chip" type="button" onClick={() => void runTest()} disabled={busy}>
+                      Test connection
+                    </button>
+                    {test ? (
+                      <span className={test.ok ? "admin-ok" : "admin-error"}>
+                        {test.ok
+                          ? `Pass · ${Math.round(test.latencyMs)} ms${test.os ? ` · ${test.os}` : ""}`
+                          : `Fail · ${test.error ?? "unreachable"}`}
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className="admin-kind">
@@ -615,24 +629,25 @@ export function AdminPanel({
                       ))}
                     </ul>
                   ) : null}
-                  {test ? (
-                    <p className={test.ok ? "admin-ok" : "admin-error"}>
-                      {test.ok
-                        ? `Pass · ${Math.round(test.latencyMs)} ms${test.os ? ` · ${test.os}` : ""}${test.uptimeSec != null ? ` · up ${uptime(test.uptimeSec)}` : ""}`
-                        : `Fail · ${test.error ?? "unreachable"}`}
-                    </p>
-                  ) : null}
-
-                  <div className="admin-toolbar">
-                    <button className="landing-button landing-button-primary" type="submit" disabled={busy}>
-                      {editingId ? "Save changes" : "Add machine"}
-                    </button>
-                    <button className="chip" type="button" onClick={() => void runTest()} disabled={busy}>
-                      Test connection
-                    </button>
-                    <button className="chip" type="button" onClick={() => setView("list")}>
-                      Cancel
-                    </button>
+                  <div className="admin-form-actions">
+                    {test ? (
+                      <p className={test.ok ? "admin-ok" : "admin-error"}>
+                        {test.ok
+                          ? `Pass · ${Math.round(test.latencyMs)} ms${test.os ? ` · ${test.os}` : ""}${test.uptimeSec != null ? ` · up ${uptime(test.uptimeSec)}` : ""}`
+                          : `Fail · ${test.error ?? "unreachable"}`}
+                      </p>
+                    ) : null}
+                    <div className="admin-toolbar">
+                      <button className="landing-button landing-button-primary" type="submit" disabled={busy}>
+                        {editingId ? "Save changes" : "Add machine"}
+                      </button>
+                      <button className="chip" type="button" onClick={() => void runTest()} disabled={busy}>
+                        Test connection
+                      </button>
+                      <button className="chip" type="button" onClick={() => setView("list")}>
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 </form>
               ) : null}

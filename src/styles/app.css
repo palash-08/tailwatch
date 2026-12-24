@@ -1483,6 +1483,7 @@ a {
 .admin-body {
   display: grid;
   gap: 14px;
+  padding-bottom: 28px;
 }
 
 .admin-note,
@@ -1585,10 +1586,34 @@ a {
   min-height: 0;
   cursor: default;
   pointer-events: none;
+  padding: 18px 20px;
 }
 
 .admin-preview .machine-card-copy {
   min-height: 0;
+  margin-top: 12px;
+}
+
+.admin-preview h3 {
+  font-size: 28px;
+}
+
+.admin-form-actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px 0 4px;
+  background: linear-gradient(transparent, #141414 18%);
+}
+
+.admin-form select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, #dcdcdc 50%), linear-gradient(135deg, #dcdcdc 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 12px) 50%;
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+  padding-right: 32px;
 }
 
 .admin-swatches {
