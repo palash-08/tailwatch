@@ -1,3 +1,85 @@
-# New repo
+# Tailnet monitor
 
-This repo was created by a Cursor cloud agent.
+Self-hosted status dashboard for the palash.pro Tailnet: HP Omen PC, Oracle Cloud VM, AWS VM, Raspberry Pi 4, OnePlus 12, and Galaxy S22.
+
+Linux hosts are probed over SSH (or locally on the Oracle VM). Phones report Tailscale reachability only. The UI stays in demo mode until real hosts or Tailscale credentials are configured.
+
+## Quick start
+
+```bash
+cp .env.example .env
+cp config.example.yaml config.yaml
+npm install
+npm run build
+DEMO_MODE=true npm start
+```
+
+Open `http://127.0.0.1:8787`.
+
+For development with hot reload:
+
+```bash
+npm run dev
+```
+
+Vite serves the UI on port 5173 and proxies `/api` to the collector on 8787.
+
+## Configuration
+
+`config.yaml` lists the six machines. Each Linux node uses `mode: ssh` or `mode: local`. Use `local` for the Oracle Cloud VM when the dashboard runs on that machine.
+
+Environment variables in `.env` override YAML:
+
+| Variable | Purpose |
+| --- | --- |
+| `DEMO_MODE` | `true` serves live-ticking sample telemetry |
+| `PUBLIC_REDACT_IPS` | Hide Tailscale IPs and hostnames from public visitors |
+| `ADMIN_TOKEN` | Bearer token for unredacted details and refresh |
+| `TAILSCALE_API_KEY` | Tailscale API v2 access token |
+| `TAILSCALE_OAUTH_CLIENT_ID` / `TAILSCALE_OAUTH_CLIENT_SECRET` | OAuth alternative |
+| `TAILSCALE_TAILNET` | Tailnet name, or `-` for the default |
+| `POLL_INTERVAL_MS` | Collector interval, default 10000 |
+| `HISTORY_PATH` | JSON history file, default `./data/history.json` |
+
+If the Tailscale API is unset, the collector falls back to `tailscale status --json` on the host.
+
+## SSH
+
+The collector uses OpenSSH multiplexing:
+
+- `ControlMaster=auto`
+- `ControlPersist=120s`
+- `BatchMode=yes`
+- `ConnectTimeout=5`
+
+Put the dashboard user's public key on each Linux host. Unreachable machines are marked `OFFLINE` with the last successful timestamp. Other hosts keep polling.
+
+The probe reads `/proc`, `df`, thermal zones, `systemctl`, optional `docker stats`, and `nvidia-smi` on the HP Omen PC.
+
+## Public domain on the Oracle Cloud VM
+
+1. Build and run the service (`systemd` unit in `deploy/tailnet-monitor.service`).
+2. Point `status.palash.pro` at the VM.
+3. Install the nginx site from `deploy/nginx.conf`. Disable buffering on `/api/stream`.
+4. Issue a certificate with Certbot.
+5. Set `DEMO_MODE=false` after SSH and Tailscale are working.
+6. Keep `PUBLIC_REDACT_IPS=true` for the public site. Unlock details with `Authorization: Bearer $ADMIN_TOKEN`.
+
+Docker:
+
+```bash
+docker compose up --build -d
+```
+
+## API
+
+- `GET /api/health`
+- `GET /api/snapshot`
+- `GET /api/stream` (SSE)
+- `GET /api/nodes/:id/history?range=15m|1h|6h|24h`
+- `POST /api/refresh` (rate limited)
+
+## Keyboard
+
+- `⌘K` or `/` opens the command palette
+- Escape closes the palette or node drawer

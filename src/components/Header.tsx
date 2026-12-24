@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from "react";
+import { istClock } from "../lib/format";
+import { RefreshIcon, SearchIcon } from "./Icons";
+
+const LINKS = [
+  { id: "fleet", label: "Fleet" },
+  { id: "console", label: "Console" },
+  { id: "telemetry", label: "Telemetry" },
+  { id: "topology", label: "Topology" },
+];
+
+export function Header({
+  online,
+  total,
+  demo,
+  locationLabel,
+  onSearch,
+  onRefresh,
+}: {
+  online: number;
+  total: number;
+  demo: boolean;
+  locationLabel: string;
+  onSearch: () => void;
+  onRefresh: () => void;
+}) {
+  const [stuck, setStuck] = useState(false);
+  const [clock, setClock] = useState(istClock());
+  const [active, setActive] = useState("fleet");
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState({ x: 0, w: 0, show: false });
+
+  useEffect(() => {
+    const onScroll = () => setStuck(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    const t = setInterval(() => setClock(istClock()), 1000);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      clearInterval(t);
+    };
+  }, []);
+
+  function movePill(el: HTMLElement | null) {
+    const track = trackRef.current;
+    if (!el || !track) return;
+    const a = el.getBoundingClientRect();
+    const b = track.getBoundingClientRect();
+    setPill({ x: a.left - b.left - 4, w: a.width, show: true });
+  }
+
+  const tone = online === total ? "ok" : online === 0 ? "bad" : "warn";
+
+  return (
+    <header className="landing-header" data-stuck={stuck ? "" : undefined}>
+      <a className="landing-brand" href="#fleet">
+        <span className="brand-mark" aria-hidden="true">
+          <span />
+        </span>
+        palash.pro
+      </a>
+      <nav className="site-nav" aria-label="Dashboard">
+        <div
+          className="site-nav-track"
+          ref={trackRef}
+          onMouseLeave={() => setPill((p) => ({ ...p, show: false }))}
+        >
+          <span
+            className="site-nav-pill"
+            data-shown={pill.show ? "" : undefined}
+            style={{ ["--site-nav-pill-x" as string]: `${pill.x}px`, ["--site-nav-pill-width" as string]: `${pill.w}px` }}
+          />
+          <ul className="site-nav-list">
+            {LINKS.map((link) => (
+              <li key={link.id}>
+                <a
+                  className="site-nav-link"
+                  href={`#${link.id}`}
+                  aria-current={active === link.id ? "true" : undefined}
+                  onMouseEnter={(e) => movePill(e.currentTarget)}
+                  onClick={() => setActive(link.id)}
+                >
+                  {link.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </nav>
+      <div className="site-header-actions">
+        {demo ? <span className="demo-pill">DEMO</span> : null}
+        <span className="status-pill">
+          <i className="status-dot" data-tone={tone === "ok" ? undefined : tone} />
+          <span className="label">
+            {online}/{total} online
+          </span>
+        </span>
+        <span className="clock-pill">
+          {locationLabel} · {clock} IST
+        </span>
+        <button className="icon-btn" type="button" onClick={onSearch} aria-label="Search">
+          <SearchIcon />
+        </button>
+        <button className="icon-btn" type="button" onClick={onRefresh} aria-label="Refresh">
+          <RefreshIcon />
+        </button>
+      </div>
+    </header>
+  );
+}

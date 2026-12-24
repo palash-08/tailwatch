@@ -1,0 +1,78 @@
+# Tailnet inventory for palash.pro
+# Copy to config.yaml and fill in Tailscale hostnames or MagicDNS names.
+
+demo: true
+pollIntervalMs: 10000
+publicRedactIps: true
+locationLabel: Trichy
+timezone: Asia/Kolkata
+
+# SSH defaults used for every linux node unless overridden.
+ssh:
+  user: palash
+  port: 22
+  identityFile: ~/.ssh/id_ed25519
+  controlPersist: 120
+  connectTimeout: 5
+
+nodes:
+  - id: omen
+    name: HP Omen PC
+    shortName: PC
+    kind: linux
+    color: "#d6adf2"
+    subtitle: Omarchy · Ryzen 7 7840HS · RTX 4050
+    mode: ssh
+    host: omen
+    gpu: true
+    services: [docker, sshd]
+    tailscaleName: omen
+
+  - id: oracle
+    name: Oracle Cloud VM
+    shortName: Oracle
+    kind: linux
+    color: "#61c985"
+    subtitle: Prod · T3 Code · OpenBot · palash.pro
+    mode: local
+    host: oracle
+    services: [nginx, docker, t3-code, openbot]
+    tailscaleName: oracle
+
+  - id: aws
+    name: AWS VM
+    shortName: AWS
+    kind: linux
+    color: "#e3b866"
+    subtitle: Compute · T3 Code
+    mode: ssh
+    host: aws
+    services: [docker, t3-code]
+    tailscaleName: aws
+
+  - id: rpi
+    name: Raspberry Pi 4
+    shortName: RPi 4
+    kind: linux
+    color: "#8fd4a4"
+    subtitle: RPi 4B 2GB · Mini Projects
+    mode: ssh
+    host: rpi
+    services: [docker, ssh]
+    tailscaleName: rpi
+
+  - id: oneplus
+    name: OnePlus 12
+    shortName: OnePlus
+    kind: android
+    color: "#74b9ff"
+    subtitle: Tailscale Status Only
+    tailscaleName: oneplus-12
+
+  - id: galaxy
+    name: Galaxy S22
+    shortName: Galaxy
+    kind: android
+    color: "#ee9a7d"
+    subtitle: Tailscale Status Only
+    tailscaleName: galaxy-s22

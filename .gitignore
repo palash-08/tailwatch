@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-server
+data/*.json
+data/ssh
+.env
+config.yaml
+*.log
+.DS_Store
+.vite
+coverage

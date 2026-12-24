@@ -1,0 +1,18 @@
+[Unit]
+Description=palash.pro Tailnet monitoring dashboard
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=palash
+WorkingDirectory=/opt/tailnet-monitor
+EnvironmentFile=/opt/tailnet-monitor/.env
+ExecStart=/usr/bin/node dist-server/index.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
