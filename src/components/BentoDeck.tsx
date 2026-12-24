@@ -3,25 +3,28 @@ import type { HistoryPoint, NodeSnapshot, RangeKey } from "../lib/types";
 import { HistoryChart } from "./Charts";
 
 const RANGES: RangeKey[] = ["15m", "1h", "6h", "24h"];
+const COLORS = ["#6d6aff", "#f8c735", "#b67aee", "#86a2a9"];
 
 export function BentoDeck({
   nodes,
   focus,
   history,
   range,
+  loading,
   onRange,
 }: {
   nodes: NodeSnapshot[];
   focus: NodeSnapshot | undefined;
   history: Record<string, HistoryPoint[]>;
   range: RangeKey;
+  loading: boolean;
   onRange: (r: RangeKey) => void;
 }) {
   const linux = nodes.filter((n) => n.kind === "linux");
   const labels = Object.fromEntries(linux.map((n) => [n.id, n.shortName]));
   const series = Object.fromEntries(linux.map((n) => [n.id, history[n.id] ?? []]));
-  const omen = nodes.find((n) => n.id === "omen");
-  const metrics = focus?.metrics;
+  const metrics = focus?.status === "offline" ? null : focus?.metrics;
+  const gpuHost = focus?.id === "omen" ? focus : nodes.find((n) => n.id === "omen");
 
   return (
     <div className="bento">
@@ -39,11 +42,11 @@ export function BentoDeck({
             ))}
           </div>
         </div>
-        <HistoryChart series={series} labels={labels} metric="cpuPct" />
+        <HistoryChart series={series} labels={labels} metric="cpuPct" loading={loading} />
         <div className="legend">
           {linux.map((n, i) => (
             <span key={n.id}>
-              <i style={{ background: ["#6d6aff", "#f8c735", "#b67aee", "#86a2a9"][i] }} />
+              <i style={{ background: COLORS[i % COLORS.length] }} />
               {n.shortName}
             </span>
           ))}
@@ -53,7 +56,15 @@ export function BentoDeck({
       <article className="bento-card span-5">
         <h3>Memory history</h3>
         <p className="muted">Used memory as a share of installed RAM.</p>
-        <HistoryChart series={series} labels={labels} metric="memPct" />
+        <HistoryChart series={series} labels={labels} metric="memPct" loading={loading} />
+        <div className="legend">
+          {linux.map((n, i) => (
+            <span key={n.id}>
+              <i style={{ background: COLORS[i % COLORS.length] }} />
+              {n.shortName}
+            </span>
+          ))}
+        </div>
       </article>
 
       <article className="bento-card span-6">
@@ -72,7 +83,7 @@ export function BentoDeck({
               <span className="mono">{pct(c.cpuPct, 1)} · {bytes(c.memBytes)}</span>
             </li>
           ))}
-          {!metrics ? <li>Host offline</li> : null}
+          {!metrics ? <li>{focus?.status === "offline" ? "Host offline" : "No service data"}</li> : null}
         </ul>
       </article>
 
@@ -92,11 +103,11 @@ export function BentoDeck({
             </div>
           </div>
         ))}
-        {omen?.metrics?.gpu ? (
+        {gpuHost?.status !== "offline" && gpuHost?.metrics?.gpu ? (
           <div className="gpu-tile">
-            <strong>{omen.metrics.gpu.name}</strong>
+            <strong>{gpuHost.metrics.gpu.name}</strong>
             <div className="sub">
-              {pct(omen.metrics.gpu.utilPct)} · {omen.metrics.gpu.memUsedMiB}/{omen.metrics.gpu.memTotalMiB} MiB · {temp(omen.metrics.gpu.tempC)}
+              {pct(gpuHost.metrics.gpu.utilPct)} · {gpuHost.metrics.gpu.memUsedMiB}/{gpuHost.metrics.gpu.memTotalMiB} MiB · {temp(gpuHost.metrics.gpu.tempC)}
             </div>
           </div>
         ) : (

@@ -1,19 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { istClock } from "../lib/format";
 import { RefreshIcon, SearchIcon } from "./Icons";
 
 const LINKS = [
   { id: "fleet", label: "Fleet" },
   { id: "console", label: "Console" },
+  { id: "machines", label: "Machines" },
   { id: "telemetry", label: "Telemetry" },
   { id: "topology", label: "Topology" },
 ];
+
+function sectionAtScroll(): string {
+  const header = document.querySelector(".landing-header");
+  const offset = (header?.getBoundingClientRect().height ?? 96) + 16;
+  let current = LINKS[0]!.id;
+  for (const link of LINKS) {
+    const el = document.getElementById(link.id);
+    if (!el) continue;
+    if (el.getBoundingClientRect().top - offset <= 0) current = link.id;
+  }
+  return current;
+}
 
 export function Header({
   online,
   total,
   demo,
   locationLabel,
+  refreshing,
   onSearch,
   onRefresh,
 }: {
@@ -21,6 +35,7 @@ export function Header({
   total: number;
   demo: boolean;
   locationLabel: string;
+  refreshing: boolean;
   onSearch: () => void;
   onRefresh: () => void;
 }) {
@@ -28,18 +43,8 @@ export function Header({
   const [clock, setClock] = useState(istClock());
   const [active, setActive] = useState("fleet");
   const trackRef = useRef<HTMLDivElement>(null);
+  const hovering = useRef(false);
   const [pill, setPill] = useState({ x: 0, w: 0, show: false });
-
-  useEffect(() => {
-    const onScroll = () => setStuck(window.scrollY > 8);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    const t = setInterval(() => setClock(istClock()), 1000);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      clearInterval(t);
-    };
-  }, []);
 
   function movePill(el: HTMLElement | null) {
     const track = trackRef.current;
@@ -48,6 +53,32 @@ export function Header({
     const b = track.getBoundingClientRect();
     setPill({ x: a.left - b.left - 4, w: a.width, show: true });
   }
+
+  function restPill() {
+    const track = trackRef.current;
+    const current = track?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
+    movePill(current);
+  }
+
+  useEffect(() => {
+    const onScroll = () => {
+      setStuck(window.scrollY > 8);
+      setActive(sectionAtScroll());
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    const t = setInterval(() => setClock(istClock()), 1000);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      clearInterval(t);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!hovering.current) restPill();
+  }, [active, stuck]);
 
   const tone = online === total ? "ok" : online === 0 ? "bad" : "warn";
 
@@ -63,7 +94,10 @@ export function Header({
         <div
           className="site-nav-track"
           ref={trackRef}
-          onMouseLeave={() => setPill((p) => ({ ...p, show: false }))}
+          onMouseLeave={() => {
+            hovering.current = false;
+            restPill();
+          }}
         >
           <span
             className="site-nav-pill"
@@ -77,7 +111,10 @@ export function Header({
                   className="site-nav-link"
                   href={`#${link.id}`}
                   aria-current={active === link.id ? "true" : undefined}
-                  onMouseEnter={(e) => movePill(e.currentTarget)}
+                  onMouseEnter={(e) => {
+                    hovering.current = true;
+                    movePill(e.currentTarget);
+                  }}
                   onClick={() => setActive(link.id)}
                 >
                   {link.label}
@@ -101,10 +138,24 @@ export function Header({
         <button className="icon-btn" type="button" onClick={onSearch} aria-label="Search">
           <SearchIcon />
         </button>
-        <button className="icon-btn" type="button" onClick={onRefresh} aria-label="Refresh">
+        <button
+          className="icon-btn"
+          type="button"
+          onClick={onRefresh}
+          aria-label="Refresh"
+          aria-busy={refreshing}
+          disabled={refreshing}
+        >
           <RefreshIcon />
         </button>
       </div>
+      <nav className="mobile-nav" aria-label="Sections">
+        {LINKS.map((link) => (
+          <a key={link.id} href={`#${link.id}`} aria-current={active === link.id ? "true" : undefined}>
+            {link.label}
+          </a>
+        ))}
+      </nav>
     </header>
   );
 }

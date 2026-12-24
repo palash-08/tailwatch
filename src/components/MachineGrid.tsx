@@ -3,9 +3,106 @@ import type { NodeSnapshot } from "../lib/types";
 import { ArrowIcon, NodeIcon } from "./Icons";
 
 function Bar({ value }: { value: number }) {
+  const width = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
   return (
     <div className="bar" aria-hidden="true">
-      <i style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      <i style={{ width: `${width}%` }} />
+    </div>
+  );
+}
+
+function Metric({ label, value, bar }: { label: string; value: string; bar?: number }) {
+  return (
+    <div className="metric-row">
+      <span>{label}</span>
+      {bar == null ? <span className="metric-spacer" /> : <Bar value={bar} />}
+      <b>{value}</b>
+    </div>
+  );
+}
+
+function Kv({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: "ok" | "warn" | "bad" | "idle";
+}) {
+  return (
+    <div className="kv-row">
+      <span>{label}</span>
+      <b>
+        {tone ? <i className="kv-dot" data-tone={tone} /> : null}
+        {value}
+      </b>
+    </div>
+  );
+}
+
+function linuxMetrics(node: NodeSnapshot) {
+  const m = node.metrics;
+  if (!m) {
+    return (
+      <div className="kv-rows">
+        <Kv label="SEEN" value={ago(node.lastSeen)} tone={node.status === "offline" ? "bad" : "warn"} />
+        <Kv label="IP" value={node.tailscale?.ipv4 ?? "—"} />
+        <Kv label="PATH" value={(node.tailscale?.path ?? "unknown").toUpperCase()} tone={node.tailscale?.path === "direct" ? "ok" : "warn"} />
+        <Kv label="STATE" value={node.status.toUpperCase()} tone={node.status === "online" ? "ok" : node.status === "degraded" ? "warn" : "bad"} />
+      </div>
+    );
+  }
+  const ram = memPct(m.memUsedBytes, m.memTotalBytes);
+  const disk = diskPct(m.disks[0]?.usedBytes ?? 0, m.disks[0]?.totalBytes ?? 0);
+  const activeServices = m.services.filter((s) => s.state === "active").length;
+  return (
+    <div className="metric-rows">
+      <Metric label="CPU" value={pct(m.cpuPct)} bar={m.cpuPct} />
+      <Metric label="RAM" value={pct(ram)} bar={ram} />
+      <Metric label="DISK" value={pct(disk)} bar={disk} />
+      {node.id === "omen" ? (
+        <Metric label="GPU" value={pct(m.gpu?.utilPct)} bar={m.gpu?.utilPct ?? 0} />
+      ) : node.id === "rpi" ? (
+        <Metric label="TEMP" value={temp(m.tempC)} bar={Math.min(100, ((m.tempC ?? 0) / 85) * 100)} />
+      ) : (
+        <Metric
+          label="LOAD"
+          value={m.load1.toFixed(2)}
+          bar={Math.min(100, (m.load1 / Math.max(1, m.cores)) * 100)}
+        />
+      )}
+      {node.id === "omen" ? <Metric label="TEMP" value={temp(m.tempC)} bar={Math.min(100, ((m.tempC ?? 0) / 95) * 100)} /> : null}
+      {node.id === "oracle" ? (
+        <Metric
+          label="SVC"
+          value={`${activeServices}/${m.services.length}`}
+          bar={(activeServices / Math.max(1, m.services.length)) * 100}
+        />
+      ) : null}
+      {node.id === "aws" ? <Metric label="UP" value={uptime(m.uptimeSec)} /> : null}
+      {node.id === "rpi" ? <Metric label="UP" value={uptime(m.uptimeSec)} /> : null}
+    </div>
+  );
+}
+
+function phoneMeta(node: NodeSnapshot) {
+  const path = (node.tailscale?.path ?? "unknown").toUpperCase();
+  return (
+    <div className="kv-rows">
+      <Kv
+        label="SEEN"
+        value={ago(node.lastSeen)}
+        tone={node.status === "online" ? "ok" : "bad"}
+      />
+      <Kv label="IP" value={node.tailscale?.ipv4 ?? "—"} />
+      <Kv label="OS" value={node.tailscale?.os ?? "Android"} />
+      <Kv
+        label="PATH"
+        value={path}
+        tone={path === "DIRECT" ? "ok" : path === "DERP" ? "warn" : "idle"}
+      />
+      <Kv label="APP" value={node.tailscale?.clientVersion ?? "—"} />
     </div>
   );
 }
@@ -26,134 +123,33 @@ export function MachineGrid({
           className="machine-card"
           style={{ ["--card" as string]: node.color }}
           onClick={() => onOpen(node.id)}
+          aria-label={`${node.name}, ${node.status}`}
         >
           <div className="machine-card-top">
             <div className="machine-icon">
               <NodeIcon id={node.id} />
             </div>
-            <span className="machine-status">{node.status}</span>
+            <span className="machine-status" data-status={node.status}>
+              {node.status}
+            </span>
           </div>
-          {node.kind === "linux" && node.metrics ? (
-              <div className="metric-rows">
-                <div className="metric-row">
-                  <span>CPU</span>
-                  <Bar value={node.metrics.cpuPct} />
-                  <b>{pct(node.metrics.cpuPct)}</b>
-                </div>
-                <div className="metric-row">
-                  <span>RAM</span>
-                  <Bar value={memPct(node.metrics.memUsedBytes, node.metrics.memTotalBytes)} />
-                  <b>{pct(memPct(node.metrics.memUsedBytes, node.metrics.memTotalBytes))}</b>
-                </div>
-                <div className="metric-row">
-                  <span>DISK</span>
-                  <Bar
-                    value={diskPct(
-                      node.metrics.disks[0]?.usedBytes ?? 0,
-                      node.metrics.disks[0]?.totalBytes ?? 0,
-                    )}
-                  />
-                  <b>
-                    {pct(
-                      diskPct(
-                        node.metrics.disks[0]?.usedBytes ?? 0,
-                        node.metrics.disks[0]?.totalBytes ?? 0,
-                      ),
-                    )}
-                  </b>
-                </div>
-                <div className="metric-row">
-                  <span>{node.id === "omen" ? "GPU" : node.id === "rpi" ? "SOC" : "LOAD"}</span>
-                  <Bar
-                    value={
-                      node.id === "omen"
-                        ? node.metrics.gpu?.utilPct ?? 0
-                        : node.id === "rpi"
-                          ? Math.min(100, ((node.metrics.tempC ?? 0) / 85) * 100)
-                          : Math.min(100, (node.metrics.load1 / Math.max(1, node.metrics.cores)) * 100)
-                    }
-                  />
-                  <b>
-                    {node.id === "omen"
-                      ? pct(node.metrics.gpu?.utilPct)
-                      : node.id === "rpi"
-                        ? temp(node.metrics.tempC)
-                        : node.metrics.load1.toFixed(2)}
-                  </b>
-                </div>
-                {node.id === "omen" ? (
-                  <div className="metric-row">
-                    <span>TEMP</span>
-                    <Bar value={Math.min(100, ((node.metrics.tempC ?? 0) / 95) * 100)} />
-                    <b>{temp(node.metrics.tempC)}</b>
-                  </div>
-                ) : null}
-                {node.id === "oracle" ? (
-                  <div className="metric-row">
-                    <span>SVC</span>
-                    <Bar
-                      value={
-                        (node.metrics.services.filter((s) => s.state === "active").length /
-                          Math.max(1, node.metrics.services.length)) *
-                        100
-                      }
-                    />
-                    <b>
-                      {node.metrics.services.filter((s) => s.state === "active").length}/
-                      {node.metrics.services.length}
-                    </b>
-                  </div>
-                ) : null}
-                {node.id === "aws" ? (
-                  <div className="metric-row">
-                    <span>UP</span>
-                    <Bar value={70} />
-                    <b>{uptime(node.metrics.uptimeSec)}</b>
-                  </div>
-                ) : null}
-              </div>
-            ) : (
-              <div className="metric-rows">
-                <div className="metric-row">
-                  <span>SEEN</span>
-                  <Bar value={node.status === "online" ? 100 : 12} />
-                  <b>{ago(node.lastSeen)}</b>
-                </div>
-                <div className="metric-row">
-                  <span>IP</span>
-                  <Bar value={node.tailscale?.ipv4 ? 100 : 8} />
-                  <b className="mono">{node.tailscale?.ipv4 ?? "—"}</b>
-                </div>
-                <div className="metric-row">
-                  <span>OS</span>
-                  <Bar value={80} />
-                  <b>{node.tailscale?.os ?? "Android"}</b>
-                </div>
-                <div className="metric-row">
-                  <span>PATH</span>
-                  <Bar value={node.tailscale?.path === "direct" ? 100 : 55} />
-                  <b>{(node.tailscale?.path ?? "unknown").toUpperCase()}</b>
-                </div>
-                <div className="metric-row">
-                  <span>APP</span>
-                  <Bar value={70} />
-                  <b className="mono">{node.tailscale?.clientVersion ?? "—"}</b>
-                </div>
-              </div>
-            )}
           <div className="machine-card-copy">
             <h3>{node.name}</h3>
             <p className="sub">{node.subtitle}</p>
-            {node.kind === "linux" && node.metrics?.gpu ? (
+            {node.kind === "linux" && node.status !== "offline" && node.metrics?.gpu ? (
               <p className="sub">
-                VRAM {node.metrics.gpu.memUsedMiB}/{node.metrics.gpu.memTotalMiB} MiB · {temp(node.metrics.tempC)}
+                VRAM {node.metrics.gpu.memUsedMiB}/{node.metrics.gpu.memTotalMiB} MiB
               </p>
             ) : null}
-            <span className="card-link">
-              {node.kind === "linux" ? "Inspect node" : "View status"}
-              <ArrowIcon />
-            </span>
+            {node.kind === "linux" && node.status === "offline" ? (
+              <p className="sub">Last seen {ago(node.lastSeen)}</p>
+            ) : null}
           </div>
+          {node.kind === "linux" ? linuxMetrics(node) : phoneMeta(node)}
+          <span className="card-link">
+            {node.kind === "linux" ? "Inspect node" : "View status"}
+            <ArrowIcon />
+          </span>
         </button>
       ))}
     </div>

@@ -13,26 +13,32 @@ loadDotEnv();
 
 const config = loadConfig();
 const historyPath = process.env.HISTORY_PATH === "" ? null : resolve(process.env.HISTORY_PATH || "./data/history.json");
-const store = new HistoryStore(historyPath);
+const store = new HistoryStore(config.demo ? null : historyPath);
 
 if (config.demo) {
+  store.clear();
   const seeded = seedDemoHistory(config);
   for (const [id, series] of Object.entries(seeded)) store.seed(id, series);
 }
 
 let latest: FleetSnapshot | null = null;
 let collecting: Promise<FleetSnapshot> | null = null;
-const sseClients = new Set<{ write: (chunk: string) => void }>();
+const sseClients = new Set<{ write: (chunk: string) => void; admin: boolean }>();
 const refreshHits = new Map<string, number[]>();
 
 async function refresh(): Promise<FleetSnapshot> {
   if (collecting) return collecting;
   collecting = (async () => {
-    const snap = await collectFleet(config);
-    latest = snap;
-    store.record(snap);
-    broadcast(snap);
-    return snap;
+    try {
+      const snap = await collectFleet(config);
+      latest = snap;
+      store.record(snap);
+      broadcast(snap);
+      return snap;
+    } catch {
+      if (latest) return latest;
+      throw new Error("collector unavailable");
+    }
   })();
   try {
     return await collecting;
@@ -42,9 +48,14 @@ async function refresh(): Promise<FleetSnapshot> {
 }
 
 function broadcast(snap: FleetSnapshot): void {
-  const payload = `data: ${JSON.stringify(applyPrivacy(snap, config.publicRedactIps, false))}\n\n`;
+  const cache = new Map<boolean, string>();
   for (const client of sseClients) {
     try {
+      let payload = cache.get(client.admin);
+      if (!payload) {
+        payload = `data: ${JSON.stringify(applyPrivacy(snap, config.publicRedactIps, client.admin))}\n\n`;
+        cache.set(client.admin, payload);
+      }
       client.write(payload);
     } catch {
       sseClients.delete(client);
@@ -52,8 +63,21 @@ function broadcast(snap: FleetSnapshot): void {
   }
 }
 
+function pruneRateLimit(now: number, windowMs: number): void {
+  for (const [ip, hits] of refreshHits) {
+    const next = hits.filter((t) => now - t < windowMs);
+    if (next.length === 0) refreshHits.delete(ip);
+    else refreshHits.set(ip, next);
+  }
+  if (refreshHits.size > 4096) {
+    const extra = [...refreshHits.keys()].slice(0, refreshHits.size - 4096);
+    for (const ip of extra) refreshHits.delete(ip);
+  }
+}
+
 function rateLimit(ip: string, limit = 8, windowMs = 60_000): boolean {
   const now = Date.now();
+  pruneRateLimit(now, windowMs);
   const hits = (refreshHits.get(ip) ?? []).filter((t) => now - t < windowMs);
   if (hits.length >= limit) {
     refreshHits.set(ip, hits);
@@ -64,17 +88,22 @@ function rateLimit(ip: string, limit = 8, windowMs = 60_000): boolean {
   return true;
 }
 
-function adminOf(req: { headers: Record<string, unknown>; query: unknown }): boolean {
-  const query = (req.query ?? {}) as { token?: string };
-  return isAdminRequest(req.headers, query.token);
+function adminOf(req: { headers: Record<string, unknown> }): boolean {
+  return isAdminRequest(req.headers);
 }
 
-function present(req: { headers: Record<string, unknown>; query: unknown }, snap: FleetSnapshot): FleetSnapshot {
-  const admin = adminOf(req);
-  return applyPrivacy(snap, config.publicRedactIps, admin);
+function present(req: { headers: Record<string, unknown> }, snap: FleetSnapshot): FleetSnapshot {
+  return applyPrivacy(snap, config.publicRedactIps, adminOf(req));
 }
 
 const app = Fastify({ logger: false, trustProxy: true });
+
+app.setErrorHandler((err, _req, reply) => {
+  const statusCode =
+    err && typeof err === "object" && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500;
+  const status = statusCode >= 400 ? statusCode : 500;
+  reply.code(status).send({ error: status >= 500 ? "internal error" : "request failed" });
+});
 
 app.addHook("onSend", async (_req, reply, payload) => {
   reply.header("X-Content-Type-Options", "nosniff");
@@ -82,12 +111,14 @@ app.addHook("onSend", async (_req, reply, payload) => {
   reply.header("Referrer-Policy", "no-referrer");
   reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   reply.header("X-DNS-Prefetch-Control", "off");
+  reply.header("Cross-Origin-Resource-Policy", "same-origin");
   return payload;
 });
 
 app.get("/api/health", async () => ({
   ok: true,
   demo: config.demo,
+  authRequired: Boolean(process.env.ADMIN_TOKEN),
   generatedAt: latest?.generatedAt ?? null,
 }));
 
@@ -114,7 +145,7 @@ app.get("/api/nodes/:id/history", async (req, reply) => {
 
 app.post("/api/refresh", async (req, reply) => {
   const admin = adminOf(req);
-  if (config.publicRedactIps && process.env.ADMIN_TOKEN && !admin) {
+  if (process.env.ADMIN_TOKEN && !admin) {
     return reply.code(401).send({ error: "admin token required" });
   }
   const ip = req.ip || "unknown";
@@ -134,6 +165,7 @@ app.get("/api/stream", async (req, reply) => {
     "X-Accel-Buffering": "no",
   });
   const client = {
+    admin: adminOf(req),
     write: (chunk: string) => {
       reply.raw.write(chunk);
     },

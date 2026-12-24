@@ -2,36 +2,43 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { FleetSnapshot, HistoryPoint, NodeSnapshot } from "./types.js";
 
-const MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const MAX_POINTS = 9000;
+export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const MAX_POINTS = 9000;
 
 export class HistoryStore {
   private points = new Map<string, HistoryPoint[]>();
   private lastPersist = 0;
 
   constructor(private readonly path: string | null) {
-    if (this.path && existsSync(this.path)) {
-      try {
-        const raw = JSON.parse(readFileSync(this.path, "utf8")) as Record<string, HistoryPoint[]>;
-        for (const [id, series] of Object.entries(raw)) {
-          this.points.set(id, Array.isArray(series) ? series : []);
-        }
-        this.prune(Date.now());
-      } catch {
-        // Corrupt history should not block startup.
+    this.load();
+  }
+
+  load(): void {
+    if (!this.path || !existsSync(this.path)) return;
+    try {
+      const raw = JSON.parse(readFileSync(this.path, "utf8")) as Record<string, HistoryPoint[]>;
+      for (const [id, series] of Object.entries(raw)) {
+        this.points.set(id, Array.isArray(series) ? series.filter(isPoint) : []);
       }
+      this.prune(Date.now());
+    } catch {
+      // Corrupt history should not block startup.
     }
   }
 
   record(snapshot: FleetSnapshot): void {
-    const t = Date.parse(snapshot.generatedAt) || Date.now();
+    const parsed = Date.parse(snapshot.generatedAt);
+    const t = Number.isFinite(parsed) ? parsed : Date.now();
     for (const node of snapshot.nodes) {
+      if (node.kind === "android") continue;
       const series = this.points.get(node.id) ?? [];
-      series.push(pointFromNode(node, t));
+      const last = series[series.length - 1];
+      const stamp = last && t <= last.t ? last.t + 1 : t;
+      series.push(pointFromNode(node, stamp));
       this.points.set(node.id, series);
     }
-    this.prune(t);
-    this.maybePersist(t);
+    this.prune(Math.max(t, Date.now()));
+    this.maybePersist(Date.now());
   }
 
   range(nodeId: string, sinceMs: number): HistoryPoint[] {
@@ -40,8 +47,16 @@ export class HistoryStore {
   }
 
   seed(nodeId: string, series: HistoryPoint[]): void {
-    if ((this.points.get(nodeId) ?? []).length > 0) return;
-    this.points.set(nodeId, series);
+    this.points.set(nodeId, series.filter(isPoint).slice(-MAX_POINTS));
+  }
+
+  clear(): void {
+    this.points.clear();
+    this.lastPersist = 0;
+  }
+
+  size(nodeId: string): number {
+    return this.points.get(nodeId)?.length ?? 0;
   }
 
   private prune(now: number): void {
@@ -63,18 +78,21 @@ export class HistoryStore {
   }
 }
 
+function isPoint(p: HistoryPoint): boolean {
+  return Boolean(p) && Number.isFinite(p.t);
+}
+
 function pointFromNode(node: NodeSnapshot, t: number): HistoryPoint {
-  const m = node.metrics;
-  const memPct =
-    m && m.memTotalBytes > 0 ? (m.memUsedBytes / m.memTotalBytes) * 100 : null;
+  const m = node.status === "offline" ? null : node.metrics;
+  const memPct = m && m.memTotalBytes > 0 ? (m.memUsedBytes / m.memTotalBytes) * 100 : null;
   return {
     t,
-    cpuPct: m?.cpuPct ?? null,
-    memPct,
-    tempC: m?.tempC ?? null,
-    rxMbps: m?.rxMbps ?? null,
-    txMbps: m?.txMbps ?? null,
-    load1: m?.load1 ?? null,
-    gpuUtilPct: m?.gpu?.utilPct ?? null,
+    cpuPct: m && Number.isFinite(m.cpuPct) ? m.cpuPct : null,
+    memPct: memPct != null && Number.isFinite(memPct) ? memPct : null,
+    tempC: m?.tempC != null && Number.isFinite(m.tempC) ? m.tempC : null,
+    rxMbps: m && Number.isFinite(m.rxMbps) ? m.rxMbps : null,
+    txMbps: m && Number.isFinite(m.txMbps) ? m.txMbps : null,
+    load1: m && Number.isFinite(m.load1) ? m.load1 : null,
+    gpuUtilPct: m?.gpu && Number.isFinite(m.gpu.utilPct) ? m.gpu.utilPct : null,
   };
 }

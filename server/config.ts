@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { isSafeHost, isSafeId, isSafeIdentityFile, isSafeUser, safePort, safeServices } from "./safe.js";
 import type { AppConfig, NodeConfig } from "./types.js";
 
 const DEFAULT_NODES: NodeConfig[] = [
@@ -93,7 +94,13 @@ function loadYaml(): Record<string, unknown> | null {
     "./config.example.yaml",
   ].filter((p): p is string => Boolean(p));
 
+  const demoEnv = process.env.DEMO_MODE;
+  const allowExample = demoEnv == null || demoEnv === "" || ["1", "true", "yes", "on"].includes(demoEnv.toLowerCase());
+
   for (const candidate of candidates) {
+    if (candidate === "./config.example.yaml" && !allowExample && process.env.CONFIG_PATH !== "./config.example.yaml") {
+      continue;
+    }
     const path = resolve(candidate);
     if (!existsSync(path)) continue;
     const parsed = parseYaml(readFileSync(path, "utf8"));
@@ -109,20 +116,23 @@ function asNodes(raw: unknown): NodeConfig[] {
   return raw.map((item, index) => {
     const n = item as Partial<NodeConfig>;
     const fallback = DEFAULT_NODES[index] ?? DEFAULT_NODES[0];
+    const id = String(n.id ?? fallback.id);
+    const host = n.host ? String(n.host) : undefined;
+    const user = n.user ? String(n.user) : undefined;
     return {
-      id: String(n.id ?? fallback.id),
+      id: isSafeId(id) ? id : fallback.id,
       name: String(n.name ?? fallback.name),
       shortName: String(n.shortName ?? n.name ?? fallback.shortName),
       kind: n.kind === "android" ? "android" : "linux",
       color: String(n.color ?? fallback.color),
       subtitle: String(n.subtitle ?? fallback.subtitle),
       mode: n.mode === "local" ? "local" : n.kind === "android" ? undefined : "ssh",
-      host: n.host,
-      user: n.user,
-      port: n.port,
-      identityFile: n.identityFile,
+      host: host && isSafeHost(host) ? host : undefined,
+      user: user && isSafeUser(user) ? user : undefined,
+      port: n.port != null ? safePort(n.port) : undefined,
+      identityFile: n.identityFile && isSafeIdentityFile(String(n.identityFile)) ? String(n.identityFile) : undefined,
       gpu: Boolean(n.gpu),
-      services: Array.isArray(n.services) ? n.services.map(String) : fallback.services,
+      services: Array.isArray(n.services) ? safeServices(n.services.map(String)) : fallback.services,
       tailscaleName: n.tailscaleName ?? fallback.tailscaleName,
     };
   });
@@ -150,9 +160,10 @@ export function loadConfig(): AppConfig {
     locationLabel: String(yaml.locationLabel ?? "Trichy"),
     timezone: String(yaml.timezone ?? "Asia/Kolkata"),
     ssh: {
-      user: String(ssh.user ?? "palash"),
-      port: typeof ssh.port === "number" ? ssh.port : 22,
-      identityFile: typeof ssh.identityFile === "string" ? ssh.identityFile : undefined,
+      user: isSafeUser(String(ssh.user ?? "palash")) ? String(ssh.user ?? "palash") : "palash",
+      port: safePort(ssh.port, 22),
+      identityFile:
+        typeof ssh.identityFile === "string" && isSafeIdentityFile(ssh.identityFile) ? ssh.identityFile : undefined,
       controlPersist: typeof ssh.controlPersist === "number" ? ssh.controlPersist : 120,
       connectTimeout: typeof ssh.connectTimeout === "number" ? ssh.connectTimeout : 5,
     },

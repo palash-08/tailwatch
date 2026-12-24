@@ -26,8 +26,14 @@ interface TsPeerStatus {
   LastSeen?: string;
   Relay?: string;
   CurAddr?: string;
-  PeerAPIURL?: string[];
 }
+
+interface CachedToken {
+  token: string;
+  expiresAt: number;
+}
+
+let oauthCache: CachedToken | null = null;
 
 function run(command: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -63,14 +69,40 @@ function ipv6Of(addrs: string[] | undefined): string | null {
   return addrs?.find((a) => a.includes(":")) ?? null;
 }
 
-function pathOf(curAddr?: string, relay?: string): PathKind {
+export function pathOf(curAddr?: string, relay?: string): PathKind {
   if (curAddr) return "direct";
   if (relay) return "derp";
   return "unknown";
 }
 
-function normalizeName(value: string | undefined): string {
+export function normalizeName(value: string | undefined): string {
   return (value ?? "").toLowerCase().replace(/\.$/, "").split(".")[0] ?? "";
+}
+
+export function namesMatch(configured: string, candidate: string | undefined): boolean {
+  const a = normalizeName(configured);
+  const b = normalizeName(candidate);
+  return Boolean(a) && a === b;
+}
+
+async function fetchOAuthToken(): Promise<string> {
+  const now = Date.now();
+  if (oauthCache && oauthCache.expiresAt - 30_000 > now) return oauthCache.token;
+  const body = new URLSearchParams({
+    client_id: process.env.TAILSCALE_OAUTH_CLIENT_ID ?? "",
+    client_secret: process.env.TAILSCALE_OAUTH_CLIENT_SECRET ?? "",
+  });
+  const res = await fetch("https://api.tailscale.com/api/v2/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  if (!res.ok) return "";
+  const json = (await res.json()) as { access_token?: string; expires_in?: number };
+  const token = json.access_token ?? "";
+  const ttl = Math.max(60, Number(json.expires_in) || 3600);
+  if (token) oauthCache = { token, expiresAt: now + ttl * 1000 };
+  return token;
 }
 
 async function fetchApiDevices(): Promise<TsDevice[] | null> {
@@ -78,28 +110,24 @@ async function fetchApiDevices(): Promise<TsDevice[] | null> {
   let token = process.env.TAILSCALE_API_KEY || "";
 
   if (!token && process.env.TAILSCALE_OAUTH_CLIENT_ID && process.env.TAILSCALE_OAUTH_CLIENT_SECRET) {
-    const body = new URLSearchParams({
-      client_id: process.env.TAILSCALE_OAUTH_CLIENT_ID,
-      client_secret: process.env.TAILSCALE_OAUTH_CLIENT_SECRET,
-    });
-    const res = await fetch("https://api.tailscale.com/api/v2/oauth/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { access_token?: string };
-    token = json.access_token ?? "";
+    token = await fetchOAuthToken();
   }
 
   if (!token) return null;
   const res = await fetch(
-    `https://api.tailscale.com/api/v2/tailnet/${encodeURIComponent(tailnet)}/devices`,
+    `https://api.tailscale.com/api/v2/tailnet/${encodeURIComponent(tailnet)}/devices?fields=default`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
+  if (res.status === 401 && oauthCache) {
+    oauthCache = null;
+  }
   if (!res.ok) return null;
-  const json = (await res.json()) as { devices?: TsDevice[] };
-  return json.devices ?? [];
+  try {
+    const json = (await res.json()) as { devices?: TsDevice[] };
+    return Array.isArray(json.devices) ? json.devices : [];
+  } catch {
+    return null;
+  }
 }
 
 async function fetchLocalStatus(): Promise<TsStatusJson | null> {
@@ -114,37 +142,58 @@ async function fetchLocalStatus(): Promise<TsStatusJson | null> {
 async function pingPeer(ip: string | null): Promise<number | null> {
   if (!ip) return null;
   try {
-    const out = await run("tailscale", ["ping", "-c", "1", "--timeout", "2s", ip], 3500);
+    const out = await run("tailscale", ["ping", "-c", "1", "--timeout", "2s", ip], 2500);
     const m = out.match(/in\s+([\d.]+)\s*ms/i) ?? out.match(/([\d.]+)\s*ms/);
-    return m ? Number(m[1]) : null;
+    const n = m ? Number(m[1]) : Number.NaN;
+    return Number.isFinite(n) ? n : null;
   } catch {
     return null;
   }
 }
 
-export async function collectTailscale(
-  names: string[],
-): Promise<Map<string, TailscalePeer>> {
+function apiOnline(d: TsDevice): boolean {
+  if (typeof d.connectedToControl === "boolean") return d.connectedToControl;
+  if (typeof d.online === "boolean") return d.online;
+  if (!d.lastSeen) return false;
+  const t = Date.parse(d.lastSeen);
+  return Number.isFinite(t) && Date.now() - t < 5 * 60_000;
+}
+
+function localIndex(local: TsStatusJson | null): Map<string, TsPeerStatus> {
+  const map = new Map<string, TsPeerStatus>();
+  if (!local) return map;
+  const all = [local.Self, ...Object.values(local.Peer ?? {})].filter(Boolean) as TsPeerStatus[];
+  for (const p of all) {
+    for (const key of [normalizeName(p.HostName), normalizeName(p.DNSName)]) {
+      if (key) map.set(key, p);
+    }
+  }
+  return map;
+}
+
+export async function collectTailscale(names: string[]): Promise<Map<string, TailscalePeer>> {
   const map = new Map<string, TailscalePeer>();
   const api = await fetchApiDevices();
-  const local = api ? null : await fetchLocalStatus();
+  const local = await fetchLocalStatus();
+  const localByName = localIndex(local);
 
   const peers: Array<{ keys: string[]; peer: TailscalePeer }> = [];
 
   if (api) {
     for (const d of api) {
-      const keys = [normalizeName(d.hostname), normalizeName(d.name)];
+      const online = apiOnline(d);
+      const localPeer = localByName.get(normalizeName(d.hostname)) ?? localByName.get(normalizeName(d.name));
       peers.push({
-        keys,
+        keys: [normalizeName(d.hostname), normalizeName(d.name)].filter(Boolean),
         peer: {
-          online: Boolean(d.online ?? d.connectedToControl),
-          lastSeen: d.lastSeen ?? null,
-          ipv4: ipv4Of(d.addresses),
-          ipv6: ipv6Of(d.addresses),
-          os: d.os ?? null,
+          online,
+          lastSeen: online ? new Date().toISOString() : d.lastSeen ?? localPeer?.LastSeen ?? null,
+          ipv4: ipv4Of(d.addresses) ?? ipv4Of(localPeer?.TailscaleIPs),
+          ipv6: ipv6Of(d.addresses) ?? ipv6Of(localPeer?.TailscaleIPs),
+          os: d.os ?? localPeer?.OS ?? null,
           clientVersion: d.clientVersion ?? null,
-          path: "unknown",
-          relay: null,
+          path: pathOf(localPeer?.CurAddr, localPeer?.Relay),
+          relay: localPeer?.Relay ?? null,
           pingMs: null,
           hostname: d.hostname ?? d.name ?? null,
         },
@@ -153,12 +202,12 @@ export async function collectTailscale(
   } else if (local) {
     const all = [local.Self, ...Object.values(local.Peer ?? {})].filter(Boolean) as TsPeerStatus[];
     for (const p of all) {
-      const keys = [normalizeName(p.HostName), normalizeName(p.DNSName)];
+      const online = Boolean(p.Online);
       peers.push({
-        keys,
+        keys: [normalizeName(p.HostName), normalizeName(p.DNSName)].filter(Boolean),
         peer: {
-          online: Boolean(p.Online),
-          lastSeen: p.LastSeen ?? null,
+          online,
+          lastSeen: online ? new Date().toISOString() : p.LastSeen ?? null,
           ipv4: ipv4Of(p.TailscaleIPs),
           ipv6: ipv6Of(p.TailscaleIPs),
           os: p.OS ?? null,
@@ -172,15 +221,23 @@ export async function collectTailscale(
     }
   }
 
-  for (const name of names) {
-    const key = normalizeName(name);
-    const hit = peers.find((p) => p.keys.includes(key) || p.keys.some((k) => k.includes(key) || key.includes(k)));
-    if (!hit) continue;
-    const peer = { ...hit.peer };
-    if (peer.online && peer.ipv4) {
-      peer.pingMs = await pingPeer(peer.ipv4);
-    }
-    map.set(name, peer);
+  const matched = names.map((name) => {
+    const hit = peers.find((p) => p.keys.some((k) => namesMatch(name, k)));
+    return { name, peer: hit ? { ...hit.peer } : null };
+  });
+
+  await Promise.all(
+    matched.map(async ({ peer }) => {
+      if (peer?.online && peer.ipv4) peer.pingMs = await pingPeer(peer.ipv4);
+    }),
+  );
+
+  for (const { name, peer } of matched) {
+    if (peer) map.set(name, peer);
   }
   return map;
+}
+
+export function resetOAuthCache(): void {
+  oauthCache = null;
 }

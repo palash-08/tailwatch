@@ -52,7 +52,7 @@ async function collectLinux(
   }
 }
 
-function emptyPeer(): TailscalePeer {
+export function emptyPeer(): TailscalePeer {
   return {
     online: false,
     lastSeen: null,
@@ -70,14 +70,18 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
   if (config.demo) return demoSnapshot(config);
 
   const names = config.nodes.map((n) => n.tailscaleName ?? n.id);
-  const ts = await collectTailscale(names);
+  const linuxNodes = config.nodes.filter((n) => n.kind === "linux");
+  const [ts, linuxCollected] = await Promise.all([
+    collectTailscale(names).catch(() => new Map()),
+    Promise.all(linuxNodes.map(async (node) => [node.id, await collectLinux(config, node)] as const)),
+  ]);
+  const linuxById = new Map(linuxCollected);
   const now = new Date().toISOString();
 
-  const nodes = await Promise.all(
-    config.nodes.map(async (node) => {
-      const peer = ts.get(node.tailscaleName ?? node.id) ?? null;
+  const nodes = config.nodes.map((node) => {
+      const peer = ts.get(node.tailscaleName ?? node.id) ?? emptyPeer();
       if (node.kind === "android") {
-        const online = Boolean(peer?.online);
+        const online = Boolean(peer.online);
         const snap: NodeSnapshot = {
           id: node.id,
           name: node.name,
@@ -86,18 +90,18 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
           color: node.color,
           subtitle: node.subtitle,
           status: online ? "online" : "offline",
-          lastSeen: peer?.lastSeen ?? lastGood.get(node.id)?.lastSeen ?? null,
-          error: peer ? null : "tailscale peer not found",
-          tailscale: peer ?? emptyPeer(),
+          lastSeen: online ? now : peer.lastSeen ?? lastGood.get(node.id)?.lastSeen ?? null,
+          error: ts.has(node.tailscaleName ?? node.id) ? null : "tailscale peer not found",
+          tailscale: peer,
           metrics: null,
         };
         if (online) lastGood.set(node.id, snap);
         return snap;
       }
 
-      const { metrics, error } = await collectLinux(config, node);
+      const { metrics, error } = linuxById.get(node.id) ?? { metrics: lastGood.get(node.id)?.metrics ?? null, error: "unreachable" };
       const sshOnline = Boolean(metrics) && !error;
-      const tsOnline = peer ? peer.online : sshOnline;
+      const tsOnline = peer.online;
       const online = sshOnline || tsOnline;
       const snap: NodeSnapshot = {
         id: node.id,
@@ -107,7 +111,7 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
         color: node.color,
         subtitle: node.subtitle,
         status: "offline",
-        lastSeen: online ? now : lastGood.get(node.id)?.lastSeen ?? peer?.lastSeen ?? null,
+        lastSeen: online ? now : lastGood.get(node.id)?.lastSeen ?? peer.lastSeen ?? null,
         error: sshOnline ? null : error,
         tailscale: peer,
         metrics: sshOnline ? metrics : lastGood.get(node.id)?.metrics ?? metrics,
@@ -115,8 +119,7 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
       snap.status = statusOf(online, sshOnline ? degradedMetrics(snap) : Boolean(error && tsOnline));
       if (sshOnline) lastGood.set(node.id, snap);
       return snap;
-    }),
-  );
+  });
 
   return {
     generatedAt: now,
@@ -130,4 +133,9 @@ export async function collectFleet(config: AppConfig): Promise<FleetSnapshot> {
     nodeCount: nodes.length,
     nodes,
   };
+}
+
+export function resetFleetState(): void {
+  prevNet.clear();
+  lastGood.clear();
 }

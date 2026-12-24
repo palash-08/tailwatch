@@ -7,7 +7,7 @@ RUN npm run build && cp server/collectors/probe.sh dist-server/collectors/probe.
 
 FROM node:22-alpine
 WORKDIR /app
-RUN apk add --no-cache openssh-client
+RUN apk add --no-cache openssh-client coreutils procps
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=8787

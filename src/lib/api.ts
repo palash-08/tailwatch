@@ -24,6 +24,12 @@ function headers(): HeadersInit {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+export async function fetchHealth(): Promise<{ ok: boolean; demo: boolean; authRequired: boolean }> {
+  const res = await fetch("/api/health");
+  if (!res.ok) throw new Error(`health ${res.status}`);
+  return (await res.json()) as { ok: boolean; demo: boolean; authRequired: boolean };
+}
+
 export async function fetchSnapshot(): Promise<FleetSnapshot> {
   const res = await fetch("/api/snapshot", { headers: headers() });
   if (!res.ok) throw new Error(`snapshot ${res.status}`);
@@ -46,13 +52,47 @@ export async function postRefresh(): Promise<FleetSnapshot> {
 }
 
 export function openStream(onSnap: (snap: FleetSnapshot) => void): () => void {
-  const es = new EventSource("/api/stream");
-  es.onmessage = (ev) => {
-    try {
-      onSnap(JSON.parse(ev.data) as FleetSnapshot);
-    } catch {
-      /* ignore malformed frames */
+  const abort = new AbortController();
+  let stopped = false;
+  let attempt = 0;
+
+  async function pump(): Promise<void> {
+    while (!stopped) {
+      try {
+        const res = await fetch("/api/stream", { headers: headers(), signal: abort.signal });
+        if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+        attempt = 0;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        while (!stopped) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const frames = buf.split("\n\n");
+          buf = frames.pop() ?? "";
+          for (const frame of frames) {
+            const line = frame.split("\n").find((l) => l.startsWith("data:"));
+            if (!line) continue;
+            try {
+              onSnap(JSON.parse(line.slice(5).trim()) as FleetSnapshot);
+            } catch {
+              /* ignore malformed frames */
+            }
+          }
+        }
+      } catch {
+        if (stopped || abort.signal.aborted) return;
+      }
+      attempt += 1;
+      const wait = Math.min(8000, 400 * 2 ** Math.min(attempt, 4));
+      await new Promise((r) => setTimeout(r, wait));
     }
+  }
+
+  void pump();
+  return () => {
+    stopped = true;
+    abort.abort();
   };
-  return () => es.close();
 }

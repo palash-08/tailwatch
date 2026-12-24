@@ -5,10 +5,13 @@ services:
     ports:
       - "8787:8787"
     env_file:
-      - .env
+      - path: .env
+        required: false
     volumes:
       - ./config.yaml:/app/config.yaml:ro
       - ./data:/app/data
       - ~/.ssh:/root/.ssh:ro
+    # mode: local reads this container's /proc. For host metrics, run the
+    # systemd unit on the Oracle VM instead of Docker.
     extra_hosts:
       - "host.docker.internal:host-gateway"

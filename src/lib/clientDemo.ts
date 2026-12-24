@@ -9,22 +9,45 @@ const NODES: Array<Pick<NodeSnapshot, "id" | "name" | "shortName" | "kind" | "co
   { id: "galaxy", name: "Galaxy S22", shortName: "Galaxy", kind: "android", color: "#ee9a7d", subtitle: "Tailscale Status Only" },
 ];
 
-function wave(t: number, period: number, amp: number) {
-  return Math.sin((t / period) * Math.PI * 2) * amp;
+function hash32(n: number): number {
+  let x = n | 0;
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
+
+function seedOf(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i += 1) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+function walk(id: string, t: number, base: number, min: number, max: number, vol: number): number {
+  const bucket = Math.floor(t / 15000);
+  let v = base;
+  const seed = seedOf(id);
+  const start = bucket - 80;
+  for (let b = start; b <= bucket; b += 1) {
+    const r = hash32(seed ^ b * 374761393);
+    v += (base - v) * 0.22 + (r - 0.5) * vol * 2;
+    if (b % 31 === 0 && r > 0.55) v += vol * 4;
+    v = Math.max(min, Math.min(max, v));
+  }
+  return v;
 }
 
 function linux(id: string, now: number) {
-  const t = now / 1000;
-  const spec: Record<string, { cores: number; mem: number; disk: number; cpu: number; ram: number; temp: number; os: string }> = {
-    omen: { cores: 16, mem: 32, disk: 1024, cpu: 18, ram: 46, temp: 58, os: "Omarchy Linux" },
-    oracle: { cores: 4, mem: 24, disk: 200, cpu: 22, ram: 41, temp: 47, os: "Ubuntu 24.04.2 LTS" },
-    aws: { cores: 2, mem: 4, disk: 40, cpu: 14, ram: 52, temp: 44, os: "Ubuntu 24.04.2 LTS" },
-    rpi: { cores: 4, mem: 2, disk: 64, cpu: 11, ram: 38, temp: 49, os: "Raspberry Pi OS Lite (64-bit)" },
+  const spec: Record<string, { cores: number; mem: number; disk: number; cpu: number; ram: number; temp: number; os: string; min: number; max: number; vol: number }> = {
+    omen: { cores: 16, mem: 32, disk: 1024, cpu: 16, ram: 47, temp: 54, os: "Omarchy Linux", min: 6, max: 92, vol: 4.2 },
+    oracle: { cores: 4, mem: 24, disk: 200, cpu: 24, ram: 42, temp: 46, os: "Ubuntu 24.04.2 LTS", min: 16, max: 38, vol: 1.6 },
+    aws: { cores: 2, mem: 4, disk: 40, cpu: 18, ram: 53, temp: 43, os: "Ubuntu 24.04.2 LTS", min: 8, max: 62, vol: 2.4 },
+    rpi: { cores: 4, mem: 2, disk: 64, cpu: 6.4, ram: 41, temp: 48, os: "Raspberry Pi OS Lite (64-bit)", min: 3.5, max: 18, vol: 0.7 },
   };
   const s = spec[id] ?? spec.oracle;
-  const cpu = Math.max(2, Math.min(96, s.cpu + wave(t, 37, 8)));
+  const cpu = walk(id, now, s.cpu, s.min, s.max, s.vol);
+  const ram = walk(`${id}-mem`, now, s.ram, s.ram - 8, s.ram + 10, 0.5);
   const memTotal = s.mem * 1024 ** 3;
-  const memUsed = memTotal * ((s.ram + wave(t, 53, 3)) / 100);
+  const memUsed = memTotal * (ram / 100);
   const diskTotal = s.disk * 1024 ** 3;
   return {
     cpuPct: cpu,
@@ -40,15 +63,15 @@ function linux(id: string, now: number) {
     disks: [{ mount: "/", fs: "/dev/root", totalBytes: diskTotal, usedBytes: diskTotal * 0.42, availBytes: diskTotal * 0.58 }],
     tempC: s.temp + cpu * 0.08,
     net: [],
-    rxMbps: 1.4 + cpu / 40,
-    txMbps: 0.6 + cpu / 70,
+    rxMbps: 0.4 + cpu / 30,
+    txMbps: 0.2 + cpu / 55,
     uptimeSec: 86400 * 4,
     os: s.os,
     kernel: "Linux",
     services: (id === "oracle" ? ["nginx", "docker", "t3-code", "openbot"] : ["docker"]).map((name) => ({ name, state: "active" })),
     containers: id === "oracle" ? [{ name: "openbot", cpuPct: 2.1, memBytes: 180 * 1024 ** 2, memLimitBytes: memTotal }] : [],
     processes: [{ pid: 1422, cpuPct: cpu * 0.2, memPct: 3.1, comm: "node" }],
-    gpu: id === "omen" ? { name: "NVIDIA GeForce RTX 4050 Laptop GPU", utilPct: 18 + cpu * 0.3, memUsedMiB: 1400, memTotalMiB: 6144, tempC: 61 } : null,
+    gpu: id === "omen" ? { name: "NVIDIA GeForce RTX 4050 Laptop GPU", utilPct: 8 + cpu * 0.5, memUsedMiB: 1400, memTotalMiB: 6144, tempC: 61 } : null,
   };
 }
 
@@ -61,10 +84,10 @@ export function clientDemoSnapshot(now = Date.now()): FleetSnapshot {
     tailscale: {
       online: true,
       lastSeen: new Date(now).toISOString(),
-      ipv4: `100.64.12.${20 + i}`,
+      ipv4: `100.64.x.x`,
       ipv6: null,
       os: n.kind === "android" ? (n.id === "oneplus" ? "Android 15" : "Android 14") : "linux",
-      clientVersion: "1.84.0",
+      clientVersion: n.id === "galaxy" ? "1.78.1" : "1.84.0",
       path: n.id === "galaxy" ? "derp" : "direct",
       relay: n.id === "galaxy" ? "blr" : null,
       pingMs: n.id === "galaxy" ? 48 : 8 + i,

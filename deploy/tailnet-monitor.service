@@ -13,6 +13,10 @@ Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/tailnet-monitor/data
+StateDirectory=tailnet-monitor
 
 [Install]
 WantedBy=multi-user.target

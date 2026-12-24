@@ -11,6 +11,7 @@ cp .env.example .env
 cp config.example.yaml config.yaml
 npm install
 npm run build
+npm test
 DEMO_MODE=true npm start
 ```
 
@@ -82,4 +83,7 @@ docker compose up --build -d
 ## Keyboard
 
 - `⌘K` or `/` opens the command palette
+- `1`–`4` focus PC, Oracle, AWS, and RPi 4
+- `R` refreshes
 - Escape closes the palette or node drawer
+- Unlock admin details from the command palette when `ADMIN_TOKEN` is set

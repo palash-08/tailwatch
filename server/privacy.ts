@@ -1,6 +1,9 @@
 import type { FleetSnapshot, NodeSnapshot } from "./types.js";
 
-function maskIp(ip: string | null): string | null {
+const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+const USERHOST_RE = /\b[A-Za-z0-9._-]+@[A-Za-z0-9._:-]+\b/g;
+
+export function maskIp(ip: string | null): string | null {
   if (!ip) return null;
   if (ip.includes(":")) return "fd7a:…";
   const parts = ip.split(".");
@@ -8,19 +11,26 @@ function maskIp(ip: string | null): string | null {
   return "redacted";
 }
 
-export function isAdminRequest(
-  headers: Record<string, unknown>,
-  queryToken?: string,
-): boolean {
+export function redactText(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  return value.replace(IPV4_RE, (ip) => maskIp(ip) ?? "x.x.x.x").replace(USERHOST_RE, "redacted");
+}
+
+function header(headers: Record<string, unknown>, name: string): string {
+  const direct = headers[name] ?? headers[name.toLowerCase()];
+  return typeof direct === "string" ? direct : "";
+}
+
+export function isAdminRequest(headers: Record<string, unknown>): boolean {
   const expected = process.env.ADMIN_TOKEN;
-  if (!expected) return false;
-  const auth = String(headers.authorization ?? "");
-  const headerToken = String(headers["x-admin-token"] ?? "");
-  const cf = String(headers["cf-access-authenticated-user-email"] ?? "");
-  if (auth === `Bearer ${expected}` || headerToken === expected) return true;
-  if (queryToken && queryToken === expected) return true;
-  if (cf && process.env.ADMIN_EMAIL && cf.toLowerCase() === process.env.ADMIN_EMAIL.toLowerCase()) {
-    return true;
+  const auth = header(headers, "authorization");
+  const headerToken = header(headers, "x-admin-token");
+  if (expected && (auth === `Bearer ${expected}` || headerToken === expected)) return true;
+
+  if (process.env.TRUST_CLOUDFLARE_ACCESS === "true") {
+    const cf = header(headers, "cf-access-authenticated-user-email");
+    const allowed = process.env.ADMIN_EMAIL;
+    if (cf && allowed && cf.toLowerCase() === allowed.toLowerCase()) return true;
   }
   return false;
 }
@@ -43,11 +53,16 @@ export function redactNode(node: NodeSnapshot, privacy: boolean): NodeSnapshot {
           pid: p.pid,
           cpuPct: p.cpuPct,
           memPct: p.memPct,
-          comm: p.comm,
+          comm: safeComm(p.comm),
         })),
       }
     : null;
-  return { ...node, tailscale, metrics };
+  return {
+    ...node,
+    error: node.error ? "unreachable" : null,
+    tailscale,
+    metrics,
+  };
 }
 
 export function applyPrivacy(
@@ -55,10 +70,40 @@ export function applyPrivacy(
   privacy: boolean,
   admin: boolean,
 ): FleetSnapshot {
+  const hide = privacy && !admin;
   return {
     ...snapshot,
     privacy,
     admin,
-    nodes: snapshot.nodes.map((n) => redactNode(n, privacy && !admin)),
+    nodes: snapshot.nodes.map((n) => redactNode(n, hide)),
   };
+}
+
+export function safeComm(value: string | null | undefined): string {
+  const base = String(value ?? "")
+    .split(/[\\/]/)
+    .pop() ?? "";
+  const token = base.trim().split(/\s+/)[0] ?? "";
+  const cleaned = token.replace(/[^A-Za-z0-9._+-]/g, "").slice(0, 32);
+  return cleaned || "unknown";
+}
+
+export function snapshotLeaksPrivateData(payload: unknown): string[] {
+  const text = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const leaks: string[] = [];
+  const ipv4 = text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) ?? [];
+  for (const ip of ipv4) {
+    if (ip.endsWith(".x.x")) continue;
+    const parts = ip.split(".").map(Number);
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) leaks.push(ip);
+  }
+  const ipv6 = text.match(/\bfd7a:[0-9a-f:.]+\b/gi) ?? [];
+  for (const ip of ipv6) {
+    if (ip === "fd7a:…" || ip.startsWith("fd7a:…")) continue;
+    leaks.push(ip);
+  }
+  if (/"hostname"\s*:\s*"[^"]+"/.test(text)) leaks.push("hostname");
+  if (/"command"\s*:/.test(text)) leaks.push("command");
+  if (/[A-Za-z0-9._-]+@[0-9A-Za-z.-]+/.test(text)) leaks.push("user@host");
+  return leaks;
 }

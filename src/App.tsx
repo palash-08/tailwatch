@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BentoDeck } from "./components/BentoDeck";
 import { CommandPalette } from "./components/CommandPalette";
 import { FleetConsole } from "./components/FleetConsole";
@@ -6,60 +6,116 @@ import { Header } from "./components/Header";
 import { MachineGrid } from "./components/MachineGrid";
 import { NodeDrawer } from "./components/NodeDrawer";
 import { useFleet } from "./hooks/useFleet";
-import { fetchHistory } from "./lib/api";
+import { fetchHealth, fetchHistory, getAdminToken, setAdminToken } from "./lib/api";
 import { clientDemoHistory } from "./lib/clientDemo";
+import { appendHistoryPoint } from "./lib/history";
 import type { HistoryPoint, RangeKey } from "./lib/types";
 
+const LINUX_IDS = ["omen", "oracle", "aws", "rpi"];
+
+function pointFromNode(node: { metrics: { cpuPct: number; memUsedBytes: number; memTotalBytes: number; tempC: number | null; rxMbps: number; txMbps: number; load1: number; gpu: { utilPct: number } | null } | null }, t: number): HistoryPoint | null {
+  const m = node.metrics;
+  if (!m) return null;
+  return {
+    t,
+    cpuPct: m.cpuPct,
+    memPct: m.memTotalBytes ? (m.memUsedBytes / m.memTotalBytes) * 100 : null,
+    tempC: m.tempC,
+    rxMbps: m.rxMbps,
+    txMbps: m.txMbps,
+    load1: m.load1,
+    gpuUtilPct: m.gpu?.utilPct ?? null,
+  };
+}
+
 export function App() {
-  const { snapshot, error, live, setLive, refresh } = useFleet();
+  const { snapshot, error, live, setLive, pollMs, setPollMs, refresh, refreshing, reconnect } = useFleet();
   const [focusId, setFocusId] = useState("omen");
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
   const [range, setRange] = useState<RangeKey>("1h");
   const [history, setHistory] = useState<Record<string, HistoryPoint[]>>({});
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [privacyLocal, setPrivacyLocal] = useState(false);
-  const [pollMs, setPollMs] = useState(10000);
+  const [authRequired, setAuthRequired] = useState(false);
 
   const nodes = snapshot?.nodes ?? [];
   const viewNodes = useMemo(() => {
     if (!privacyLocal) return nodes;
     return nodes.map((n) => ({
       ...n,
-      tailscale: n.tailscale ? { ...n.tailscale, ipv4: n.tailscale.ipv4 ? "100.x.x.x" : null, ipv6: n.tailscale.ipv6 ? "fd7a:…" : null } : null,
+      tailscale: n.tailscale
+        ? { ...n.tailscale, ipv4: n.tailscale.ipv4 ? "100.x.x.x" : null, ipv6: n.tailscale.ipv6 ? "fd7a:…" : null }
+        : null,
     }));
   }, [nodes, privacyLocal]);
 
   useEffect(() => {
-    if (snapshot?.pollIntervalMs) setPollMs(snapshot.pollIntervalMs);
-  }, [snapshot?.pollIntervalMs]);
+    fetchHealth()
+      .then((h) => setAuthRequired(Boolean(h.authRequired)))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const linux = nodes.filter((n) => n.kind === "linux");
+      setHistoryLoading(true);
       const entries = await Promise.all(
-        linux.map(async (n) => {
+        LINUX_IDS.map(async (id) => {
           try {
-            return [n.id, await fetchHistory(n.id, range)] as const;
+            return [id, await fetchHistory(id, range)] as const;
           } catch {
-            return [n.id, clientDemoHistory(n.id, range)] as const;
+            return [id, clientDemoHistory(id, range)] as const;
           }
         }),
       );
-      if (!cancelled) setHistory(Object.fromEntries(entries));
+      if (!cancelled) {
+        setHistory(Object.fromEntries(entries));
+        setHistoryLoading(false);
+      }
     }
-    if (nodes.length) load().catch(() => undefined);
+    load().catch(() => {
+      if (!cancelled) setHistoryLoading(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [nodes, range, snapshot?.generatedAt]);
+  }, [range]);
+
+  useEffect(() => {
+    if (!snapshot || !live) return;
+    const t = Date.parse(snapshot.generatedAt) || Date.now();
+    setHistory((prev) => {
+      const next = { ...prev };
+      for (const node of snapshot.nodes) {
+        if (node.kind !== "linux" || node.status === "offline") continue;
+        const point = pointFromNode(node, t);
+        if (!point) continue;
+        const series = next[node.id] ?? [];
+        next[node.id] = appendHistoryPoint(series, point, range, t);
+      }
+      return next;
+    });
+  }, [snapshot, live, range]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable);
       const meta = e.metaKey || e.ctrlKey;
-      if ((meta && e.key.toLowerCase() === "k") || (e.key === "/" && !(e.target instanceof HTMLInputElement))) {
+      if ((meta && e.key.toLowerCase() === "k") || (e.key === "/" && !typing)) {
         e.preventDefault();
         setPalette(true);
+      }
+      if (!typing && ["1", "2", "3", "4"].includes(e.key)) {
+        const id = LINUX_IDS[Number(e.key) - 1];
+        if (id) setFocusId(id);
+      }
+      if (!typing && (e.key === "r" || e.key === "R") && !palette) {
+        refresh();
       }
       if (e.key === "Escape") {
         setPalette(false);
@@ -68,11 +124,27 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [palette, refresh]);
+
+  useEffect(() => {
+    const open = Boolean(drawerId || palette);
+    document.documentElement.classList.toggle("modal-open", open);
+    return () => document.documentElement.classList.remove("modal-open");
+  }, [drawerId, palette]);
+
+  const openNode = useCallback(
+    (id: string) => {
+      setDrawerId(id);
+      if (viewNodes.find((n) => n.id === id)?.kind === "linux") setFocusId(id);
+    },
+    [viewNodes],
+  );
 
   const focus = viewNodes.find((n) => n.id === focusId) ?? viewNodes.find((n) => n.kind === "linux");
   const drawer = viewNodes.find((n) => n.id === drawerId) ?? null;
   const online = viewNodes.filter((n) => n.status !== "offline").length;
+  const linuxCount = viewNodes.filter((n) => n.kind === "linux").length;
+  const androidCount = viewNodes.filter((n) => n.kind === "android").length;
 
   return (
     <div className="page">
@@ -81,6 +153,7 @@ export function App() {
         total={viewNodes.length || 6}
         demo={Boolean(snapshot?.demo)}
         locationLabel={snapshot?.locationLabel ?? "Trichy"}
+        refreshing={refreshing}
         onSearch={() => setPalette(true)}
         onRefresh={() => refresh()}
       />
@@ -88,7 +161,9 @@ export function App() {
         <section className="hero" id="fleet">
           <div className="availability">
             <span className="availability-new">LIVE</span>
-            <span>4 Linux · 2 Android · Tailscale</span>
+            <span>
+              {linuxCount || 4} Linux · {androidCount || 2} Android · Tailscale
+            </span>
           </div>
           <h1>Tailnet</h1>
           <p>
@@ -99,12 +174,12 @@ export function App() {
               Inspect fleet
             </button>
             <button className="landing-button landing-button-secondary" type="button" onClick={() => setPalette(true)}>
-              Search ⌘K
+              Search <span className="kbd-desktop">⌘K</span>
             </button>
           </div>
         </section>
 
-        {error && !snapshot ? <p className="empty">Collector unavailable: {error}</p> : null}
+        {error ? <p className="empty">{error}</p> : null}
 
         <section className="section" id="console">
           <div className="section-heading">
@@ -130,10 +205,7 @@ export function App() {
           </div>
           <MachineGrid
             nodes={viewNodes}
-            onOpen={(id) => {
-              setDrawerId(id);
-              if (viewNodes.find((n) => n.id === id)?.kind === "linux") setFocusId(id);
-            }}
+            onOpen={openNode}
           />
         </section>
 
@@ -142,7 +214,14 @@ export function App() {
             <h2>Telemetry</h2>
             <p>History, services, disks, GPU, and peer paths for the current fleet.</p>
           </div>
-          <BentoDeck nodes={viewNodes} focus={focus} history={history} range={range} onRange={setRange} />
+          <BentoDeck
+            nodes={viewNodes}
+            focus={focus}
+            history={history}
+            range={range}
+            loading={historyLoading}
+            onRange={setRange}
+          />
         </section>
 
         <section className="section" id="topology">
@@ -167,7 +246,17 @@ export function App() {
 
         <footer className="footer">
           <span>palash.pro tailnet</span>
-          <span className="mono">{snapshot ? new Date(snapshot.generatedAt).toISOString() : "—"}</span>
+          <span className="mono">
+            {snapshot
+              ? new Intl.DateTimeFormat("en-GB", {
+                  timeZone: snapshot.timezone || "Asia/Kolkata",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                  hour12: false,
+                }).format(new Date(snapshot.generatedAt)) + " IST"
+              : "—"}
+          </span>
         </footer>
       </main>
 
@@ -175,14 +264,24 @@ export function App() {
       <CommandPalette
         open={palette}
         nodes={viewNodes}
+        admin={Boolean(snapshot?.admin) || Boolean(getAdminToken())}
+        authRequired={authRequired}
         onClose={() => setPalette(false)}
-        onOpenNode={(id) => {
-          setDrawerId(id);
-          if (viewNodes.find((n) => n.id === id)?.kind === "linux") setFocusId(id);
-        }}
+        onOpenNode={openNode}
         onRefresh={() => refresh()}
         onTogglePrivacy={() => setPrivacyLocal((v) => !v)}
         onPoll={setPollMs}
+        onRange={setRange}
+        onUnlock={(token) => {
+          setAdminToken(token);
+          reconnect();
+          refresh();
+        }}
+        onLock={() => {
+          setAdminToken("");
+          reconnect();
+          refresh();
+        }}
       />
     </div>
   );
