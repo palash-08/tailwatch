@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AdminPanel } from "./components/AdminPanel";
 import { BentoDeck } from "./components/BentoDeck";
 import { CommandPalette } from "./components/CommandPalette";
 import { FleetConsole } from "./components/FleetConsole";
@@ -10,8 +11,6 @@ import { fetchHealth, fetchHistory, getAdminToken, setAdminToken } from "./lib/a
 import { clientDemoHistory } from "./lib/clientDemo";
 import { appendHistoryPoint } from "./lib/history";
 import type { HistoryPoint, RangeKey } from "./lib/types";
-
-const LINUX_IDS = ["omen", "oracle", "aws", "rpi"];
 
 function pointFromNode(node: { metrics: { cpuPct: number; memUsedBytes: number; memTotalBytes: number; tempC: number | null; rxMbps: number; txMbps: number; load1: number; gpu: { utilPct: number } | null } | null }, t: number): HistoryPoint | null {
   const m = node.metrics;
@@ -38,8 +37,10 @@ export function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [privacyLocal, setPrivacyLocal] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
 
   const nodes = snapshot?.nodes ?? [];
+  const linuxIds = useMemo(() => nodes.filter((n) => n.kind === "linux").map((n) => n.id), [nodes]);
   const viewNodes = useMemo(() => {
     if (!privacyLocal) return nodes;
     return nodes.map((n) => ({
@@ -60,8 +61,9 @@ export function App() {
     let cancelled = false;
     async function load() {
       setHistoryLoading(true);
+      const ids = linuxIds.length ? linuxIds : ["omen", "oracle", "aws", "rpi"];
       const entries = await Promise.all(
-        LINUX_IDS.map(async (id) => {
+        ids.map(async (id) => {
           try {
             return [id, await fetchHistory(id, range)] as const;
           } catch {
@@ -80,7 +82,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [range]);
+  }, [range, linuxIds.join("|")]);
 
   useEffect(() => {
     if (!snapshot || !live) return;
@@ -111,7 +113,7 @@ export function App() {
         setPalette(true);
       }
       if (!typing && ["1", "2", "3", "4"].includes(e.key)) {
-        const id = LINUX_IDS[Number(e.key) - 1];
+        const id = linuxIds[Number(e.key) - 1];
         if (id) setFocusId(id);
       }
       if (!typing && (e.key === "r" || e.key === "R") && !palette) {
@@ -120,17 +122,18 @@ export function App() {
       if (e.key === "Escape") {
         setPalette(false);
         setDrawerId(null);
+        setAdminOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette, refresh]);
+  }, [palette, refresh, linuxIds]);
 
   useEffect(() => {
-    const open = Boolean(drawerId || palette);
+    const open = Boolean(drawerId || palette || adminOpen);
     document.documentElement.classList.toggle("modal-open", open);
     return () => document.documentElement.classList.remove("modal-open");
-  }, [drawerId, palette]);
+  }, [drawerId, palette, adminOpen]);
 
   const openNode = useCallback(
     (id: string) => {
@@ -156,6 +159,7 @@ export function App() {
         refreshing={refreshing}
         onSearch={() => setPalette(true)}
         onRefresh={() => refresh()}
+        onAdmin={() => setAdminOpen(true)}
       />
       <main className="shell">
         <section className="hero" id="fleet">
@@ -167,7 +171,7 @@ export function App() {
           </div>
           <h1>Tailnet</h1>
           <p>
-            Live status for the HP Omen PC, Oracle Cloud VM, AWS VM, Raspberry Pi 4, OnePlus 12, and Galaxy S22.
+            Live status for {viewNodes.length ? viewNodes.map((n) => n.name).join(", ") : "the configured Tailnet machines"}.
           </p>
           <div className="hero-actions">
             <button className="landing-button landing-button-primary" type="button" onClick={() => document.getElementById("machines")?.scrollIntoView()}>
@@ -200,7 +204,7 @@ export function App() {
 
         <section className="section" id="machines">
           <div className="section-heading">
-            <h2>Six machines</h2>
+            <h2>{viewNodes.length || 6} machines</h2>
             <p>Linux cards show CPU, memory, disk, and host-specific load. Phones show Tailscale reachability only.</p>
           </div>
           <MachineGrid
@@ -232,7 +236,7 @@ export function App() {
           <div className="stack">
             {viewNodes.map((n, i) => (
               <article className="stack-card" key={n.id} style={{ ["--card" as string]: n.color, ["--i" as string]: String(i) }}>
-                <div className="idx">{String(i + 1).padStart(2, "0")} / 06</div>
+                <div className="idx">{String(i + 1).padStart(2, "0")} / {String(viewNodes.length || 6).padStart(2, "0")}</div>
                 <h3>{n.name}</h3>
                 <p>
                   {n.status.toUpperCase()} · {(n.tailscale?.path ?? "unknown").toUpperCase()}
@@ -272,6 +276,28 @@ export function App() {
         onTogglePrivacy={() => setPrivacyLocal((v) => !v)}
         onPoll={setPollMs}
         onRange={setRange}
+        onUnlock={(token) => {
+          setAdminToken(token);
+          reconnect();
+          refresh();
+        }}
+        onLock={() => {
+          setAdminToken("");
+          reconnect();
+          refresh();
+        }}
+        onAdmin={() => {
+          setPalette(false);
+          setAdminOpen(true);
+        }}
+      />
+      <AdminPanel
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        onChanged={() => {
+          reconnect();
+          refresh();
+        }}
         onUnlock={(token) => {
           setAdminToken(token);
           reconnect();

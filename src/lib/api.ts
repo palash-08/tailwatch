@@ -1,4 +1,12 @@
-import type { FleetSnapshot, HistoryPoint, RangeKey } from "./types";
+import type {
+  AdminMachine,
+  AdminStatus,
+  DiscoverPeer,
+  FleetSnapshot,
+  HistoryPoint,
+  RangeKey,
+  TestResult,
+} from "./types";
 
 const TOKEN_KEY = "tnm.admin";
 
@@ -49,6 +57,99 @@ export async function postRefresh(): Promise<FleetSnapshot> {
   const res = await fetch("/api/refresh", { method: "POST", headers: headers() });
   if (!res.ok) throw new Error(`refresh ${res.status}`);
   return (await res.json()) as FleetSnapshot;
+}
+
+async function adminFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getAdminToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return fetch(path, { ...init, headers });
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const json = (await res.json()) as { error?: string };
+    return json.error || `request ${res.status}`;
+  } catch {
+    return `request ${res.status}`;
+  }
+}
+
+export async function fetchAdminStatus(): Promise<AdminStatus> {
+  const res = await adminFetch("/api/admin/status");
+  if (!res.ok) throw new Error(`admin status ${res.status}`);
+  return (await res.json()) as AdminStatus;
+}
+
+export async function fetchAdminMachines(): Promise<AdminMachine[]> {
+  const res = await adminFetch("/api/admin/machines");
+  if (!res.ok) throw new Error(await readError(res));
+  const json = (await res.json()) as { nodes: AdminMachine[] };
+  return json.nodes ?? [];
+}
+
+export async function createAdminMachine(machine: Partial<AdminMachine>): Promise<AdminMachine[]> {
+  const res = await adminFetch("/api/admin/machines", { method: "POST", body: JSON.stringify(machine) });
+  if (!res.ok) throw new Error(await readError(res));
+  const json = (await res.json()) as { nodes: AdminMachine[] };
+  return json.nodes ?? [];
+}
+
+export async function updateAdminMachine(id: string, machine: Partial<AdminMachine>): Promise<AdminMachine[]> {
+  const res = await adminFetch(`/api/admin/machines/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(machine),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  const json = (await res.json()) as { nodes: AdminMachine[] };
+  return json.nodes ?? [];
+}
+
+export async function deleteAdminMachine(id: string): Promise<AdminMachine[]> {
+  const res = await adminFetch(`/api/admin/machines/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await readError(res));
+  const json = (await res.json()) as { nodes: AdminMachine[] };
+  return json.nodes ?? [];
+}
+
+export async function reorderAdminMachines(ids: string[]): Promise<AdminMachine[]> {
+  const res = await adminFetch("/api/admin/machines/reorder", { method: "POST", body: JSON.stringify({ ids }) });
+  if (!res.ok) throw new Error(await readError(res));
+  const json = (await res.json()) as { nodes: AdminMachine[] };
+  return json.nodes ?? [];
+}
+
+export async function testAdminMachine(machine: Partial<AdminMachine>): Promise<TestResult> {
+  const res = await adminFetch("/api/admin/machines/test", { method: "POST", body: JSON.stringify(machine) });
+  if (!res.ok) throw new Error(await readError(res));
+  return (await res.json()) as TestResult;
+}
+
+export async function discoverAdminPeers(): Promise<DiscoverPeer[]> {
+  const res = await adminFetch("/api/admin/tailscale/discover");
+  if (!res.ok) throw new Error(await readError(res));
+  const json = (await res.json()) as { peers: DiscoverPeer[] };
+  return json.peers ?? [];
+}
+
+export async function resetAdminMachines(): Promise<AdminMachine[]> {
+  const res = await adminFetch("/api/admin/machines/reset", { method: "POST", body: "{}" });
+  if (!res.ok) throw new Error(await readError(res));
+  const json = (await res.json()) as { nodes: AdminMachine[] };
+  return json.nodes ?? [];
+}
+
+export async function exportAdminMachines(): Promise<void> {
+  const res = await adminFetch("/api/admin/machines/export");
+  if (!res.ok) throw new Error(await readError(res));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "machines.json";
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export function openStream(onSnap: (snap: FleetSnapshot) => void): () => void {

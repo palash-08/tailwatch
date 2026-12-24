@@ -50,6 +50,13 @@ export class HistoryStore {
     this.points.set(nodeId, series.filter(isPoint).slice(-MAX_POINTS));
   }
 
+  retain(ids: Iterable<string>): void {
+    const keep = new Set(ids);
+    for (const id of [...this.points.keys()]) {
+      if (!keep.has(id)) this.points.delete(id);
+    }
+  }
+
   clear(): void {
     this.points.clear();
     this.lastPersist = 0;

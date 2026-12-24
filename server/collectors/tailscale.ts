@@ -85,6 +85,13 @@ export function namesMatch(configured: string, candidate: string | undefined): b
   return Boolean(a) && a === b;
 }
 
+export function matcherHits(configured: string, keys: string[], ipv4?: string | null, ipv6?: string | null): boolean {
+  if (!configured) return false;
+  if (ipv4 && configured === ipv4) return true;
+  if (ipv6 && configured.toLowerCase() === ipv6.toLowerCase()) return true;
+  return keys.some((k) => namesMatch(configured, k));
+}
+
 async function fetchOAuthToken(): Promise<string> {
   const now = Date.now();
   if (oauthCache && oauthCache.expiresAt - 30_000 > now) return oauthCache.token;
@@ -222,7 +229,7 @@ export async function collectTailscale(names: string[]): Promise<Map<string, Tai
   }
 
   const matched = names.map((name) => {
-    const hit = peers.find((p) => p.keys.some((k) => namesMatch(name, k)));
+    const hit = peers.find((p) => matcherHits(name, p.keys, p.peer.ipv4, p.peer.ipv6));
     return { name, peer: hit ? { ...hit.peer } : null };
   });
 
@@ -236,6 +243,55 @@ export async function collectTailscale(names: string[]): Promise<Map<string, Tai
     if (peer) map.set(name, peer);
   }
   return map;
+}
+
+export interface DiscoveredPeer {
+  hostname: string;
+  dnsName: string | null;
+  os: string | null;
+  ipv4: string | null;
+  ipv6: string | null;
+  online: boolean;
+}
+
+export async function listTailscalePeers(): Promise<DiscoveredPeer[]> {
+  const api = await fetchApiDevices();
+  const local = await fetchLocalStatus();
+  const out: DiscoveredPeer[] = [];
+  const seen = new Set<string>();
+
+  const push = (peer: DiscoveredPeer) => {
+    const key = normalizeName(peer.hostname) || peer.ipv4 || peer.dnsName || "";
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push(peer);
+  };
+
+  if (api) {
+    for (const d of api) {
+      push({
+        hostname: d.hostname || d.name || "",
+        dnsName: d.name ?? null,
+        os: d.os ?? null,
+        ipv4: ipv4Of(d.addresses),
+        ipv6: ipv6Of(d.addresses),
+        online: apiOnline(d),
+      });
+    }
+  } else if (local) {
+    const all = [local.Self, ...Object.values(local.Peer ?? {})].filter(Boolean) as TsPeerStatus[];
+    for (const p of all) {
+      push({
+        hostname: p.HostName || normalizeName(p.DNSName),
+        dnsName: p.DNSName ?? null,
+        os: p.OS ?? null,
+        ipv4: ipv4Of(p.TailscaleIPs),
+        ipv6: ipv6Of(p.TailscaleIPs),
+        online: Boolean(p.Online),
+      });
+    }
+  }
+  return out.filter((p) => p.hostname);
 }
 
 export function resetOAuthCache(): void {

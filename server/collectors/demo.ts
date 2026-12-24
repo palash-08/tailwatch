@@ -112,6 +112,40 @@ const HOSTS: Record<string, DemoHost> = {
   },
 };
 
+function fallbackHost(node: NodeConfig): DemoHost {
+  const n = [...node.id].reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 200;
+  if (node.kind === "android") {
+    return {
+      cores: 0,
+      memGiB: 0,
+      diskGiB: 0,
+      os: "Android",
+      kernel: "",
+      services: [],
+      containers: [],
+      mounts: [],
+      uptimeSec: 0,
+      ipv4: `100.64.20.${10 + n}`,
+      client: "1.84.0",
+      androidOs: "Android",
+    };
+  }
+  return {
+    cores: 4,
+    memGiB: 8,
+    diskGiB: 80,
+    os: "Linux",
+    kernel: "Linux 6.8.0",
+    gpu: node.gpu ? { name: "NVIDIA GPU", memTotalMiB: 6144 } : undefined,
+    services: node.services ?? ["docker"],
+    containers: node.docker === false ? [] : ["app"],
+    mounts: ["/"],
+    uptimeSec: 86400 * 2,
+    ipv4: `100.64.20.${10 + n}`,
+    client: "1.84.0",
+  };
+}
+
 function linuxMetrics(id: string, host: DemoHost, now: number): LinuxMetrics {
   const sample = workloadAt(id, now);
   const memTotal = host.memGiB * 1024 ** 3;
@@ -204,7 +238,7 @@ function peerFor(node: NodeConfig, host: DemoHost, now: number, online: boolean)
 
 export function demoSnapshot(config: AppConfig, now = Date.now()): FleetSnapshot {
   const nodes: NodeSnapshot[] = config.nodes.map((node) => {
-    const host = HOSTS[node.id] ?? HOSTS.oracle;
+    const host = HOSTS[node.id] ?? fallbackHost(node);
     const online = true;
     const metrics = node.kind === "linux" ? linuxMetrics(node.id, host, now) : null;
     return {
@@ -214,11 +248,13 @@ export function demoSnapshot(config: AppConfig, now = Date.now()): FleetSnapshot
       kind: node.kind,
       color: node.color,
       subtitle: node.subtitle,
+      icon: node.icon,
+      photo: node.photo,
       status: online ? "online" : "offline",
       lastSeen: new Date(now).toISOString(),
       error: null,
       tailscale: peerFor(node, host, now, online),
-      metrics,
+      metrics: metrics && node.gpu === false ? { ...metrics, gpu: null } : metrics,
     };
   });
 

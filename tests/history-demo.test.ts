@@ -7,6 +7,8 @@ import { appendHistoryPoint } from "../src/lib/history.ts";
 import { loadConfig } from "../server/config.ts";
 import type { FleetSnapshot } from "../server/types.ts";
 
+process.env.MACHINES_PATH = "/tmp/tailwatch-missing-machines.json";
+
 describe("demo workload", () => {
   test("stays inside per-host bounds and is not a sine wave", () => {
     const now = Date.now();

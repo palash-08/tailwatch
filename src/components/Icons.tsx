@@ -27,14 +27,25 @@ export function RefreshIcon() {
 const PHONE_PHOTOS: Record<string, string> = {
   oneplus: "/phones/oneplus-12-white-back.png",
   galaxy: "/phones/galaxy-s22-white-back.png",
+  "oneplus-12-white": "/phones/oneplus-12-white-back.png",
+  "galaxy-s22-white": "/phones/galaxy-s22-white-back.png",
 };
 
-export function NodeIcon({ id }: { id: string }) {
-  const photo = PHONE_PHOTOS[id];
-  if (photo) {
-    return <img className="machine-photo" src={photo} alt="" draggable={false} />;
+export function ShieldIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M8 2.2 13 4v4.1c0 3-2.1 5.1-5 5.9-2.9-.8-5-2.9-5-5.9V4l5-1.8Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function NodeIcon({ id, icon, photo }: { id: string; icon?: string; photo?: string }) {
+  const photoSrc = PHONE_PHOTOS[photo ?? ""] ?? PHONE_PHOTOS[icon ?? ""] ?? PHONE_PHOTOS[id];
+  if (photoSrc) {
+    return <img className="machine-photo" src={photoSrc} alt="" draggable={false} />;
   }
-  if (id === "omen") {
+  const kind = icon ?? (id === "omen" ? "laptop" : id === "oracle" ? "server" : id === "aws" ? "cloud" : id === "rpi" ? "pi" : "");
+  if (kind === "laptop" || id === "omen") {
     return (
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <rect x="6" y="10" width="52" height="34" rx="4" fill="#141414" />
@@ -44,7 +55,7 @@ export function NodeIcon({ id }: { id: string }) {
       </svg>
     );
   }
-  if (id === "oracle") {
+  if (kind === "server" || id === "oracle") {
     return (
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <rect x="16" y="8" width="32" height="48" rx="4" fill="#141414" />
@@ -54,7 +65,7 @@ export function NodeIcon({ id }: { id: string }) {
       </svg>
     );
   }
-  if (id === "aws") {
+  if (kind === "cloud" || id === "aws") {
     return (
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <path d="M14 38c10 12 26 12 36 0" fill="none" stroke="#141414" strokeWidth="4" strokeLinecap="round" />
@@ -63,7 +74,7 @@ export function NodeIcon({ id }: { id: string }) {
       </svg>
     );
   }
-  if (id === "rpi") {
+  if (kind === "pi" || id === "rpi") {
     return (
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <rect x="10" y="14" width="44" height="36" rx="5" fill="#141414" />
@@ -71,6 +82,15 @@ export function NodeIcon({ id }: { id: string }) {
         <circle cx="32" cy="26" r="3" fill="#ffffff" opacity="0.3" />
         <circle cx="42" cy="26" r="3" fill="#ffffff" opacity="0.3" />
         <rect x="20" y="36" width="24" height="5" rx="1.5" fill="#ffffff" opacity="0.3" />
+      </svg>
+    );
+  }
+  if (kind === "generic") {
+    return (
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="12" y="14" width="40" height="28" rx="4" fill="#141414" />
+        <rect x="18" y="20" width="28" height="16" rx="2" fill="#ffffff" opacity="0.22" />
+        <path d="M22 50h20" stroke="#141414" strokeWidth="4" strokeLinecap="round" />
       </svg>
     );
   }

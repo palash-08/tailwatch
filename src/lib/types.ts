@@ -1,6 +1,10 @@
 export type NodeKind = "linux" | "android";
 export type NodeStatus = "online" | "offline" | "degraded";
 export type PathKind = "direct" | "derp" | "unknown";
+export type LinuxIcon = "laptop" | "server" | "cloud" | "pi" | "generic";
+export type PhonePhoto = "oneplus-12-white" | "galaxy-s22-white" | "generic-phone";
+export type MachineKind = "linux" | "phone";
+export type CollectMode = "ssh" | "local";
 
 export interface DiskMount {
   mount: string;
@@ -84,6 +88,8 @@ export interface NodeSnapshot {
   kind: NodeKind;
   color: string;
   subtitle: string;
+  icon?: LinuxIcon | PhonePhoto;
+  photo?: PhonePhoto;
   status: NodeStatus;
   lastSeen: string | null;
   error: string | null;
@@ -116,3 +122,56 @@ export interface FleetSnapshot {
 }
 
 export type RangeKey = "15m" | "1h" | "6h" | "24h";
+
+export const COLOR_PRESETS = [
+  { id: "lilac", color: "#d6adf2", label: "Lilac" },
+  { id: "mint", color: "#61c985", label: "Mint" },
+  { id: "amber", color: "#e3b866", label: "Amber" },
+  { id: "sage", color: "#8fd4a4", label: "Sage" },
+  { id: "sky", color: "#74b9ff", label: "Sky" },
+  { id: "coral", color: "#ee9a7d", label: "Coral" },
+] as const;
+
+export interface AdminMachine {
+  id: string;
+  name: string;
+  shortName: string;
+  kind: MachineKind | NodeKind;
+  color: string;
+  subtitle: string;
+  icon?: LinuxIcon | PhonePhoto;
+  photo?: PhonePhoto;
+  mode?: CollectMode;
+  host?: string;
+  user?: string;
+  port?: number;
+  identityFile?: string;
+  gpu?: boolean;
+  docker?: boolean;
+  services?: string[];
+  tailscaleName?: string;
+}
+
+export interface AdminStatus {
+  adminEnabled: boolean;
+  authenticated: boolean;
+}
+
+export interface TestResult {
+  ok: boolean;
+  latencyMs: number;
+  os?: string | null;
+  uptimeSec?: number | null;
+  hostname?: string | null;
+  error?: string;
+  errors?: string[];
+  demo?: boolean;
+}
+
+export interface DiscoverPeer {
+  hostname: string;
+  os: string | null;
+  ipv4: string | null;
+  online: boolean;
+  suggestedKind: MachineKind;
+}

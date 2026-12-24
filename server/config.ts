@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { isSafeHost, isSafeId, isSafeIdentityFile, isSafeUser, safePort, safeServices } from "./safe.js";
+import { defaultIconFor, defaultPhotoFor, readMachinesFile } from "./machines.js";
+import { isSafeHost, isSafeId, isSafeIdentityFile, isSafeTailscaleMatcher, isSafeUser, safePort, safeServices } from "./safe.js";
 import type { AppConfig, NodeConfig } from "./types.js";
 
-const DEFAULT_NODES: NodeConfig[] = [
+export const DEFAULT_NODES: NodeConfig[] = [
   {
     id: "omen",
     name: "HP Omen PC",
@@ -12,9 +13,11 @@ const DEFAULT_NODES: NodeConfig[] = [
     kind: "linux",
     color: "#d6adf2",
     subtitle: "Omarchy · Ryzen 7 7840HS · RTX 4050",
+    icon: "laptop",
     mode: "ssh",
     host: "omen",
     gpu: true,
+    docker: true,
     services: ["docker", "sshd"],
     tailscaleName: "omen",
   },
@@ -25,8 +28,10 @@ const DEFAULT_NODES: NodeConfig[] = [
     kind: "linux",
     color: "#61c985",
     subtitle: "Prod · T3 Code · OpenBot · palash.pro",
+    icon: "server",
     mode: "local",
     host: "oracle",
+    docker: true,
     services: ["nginx", "docker", "t3-code", "openbot"],
     tailscaleName: "oracle",
   },
@@ -37,8 +42,10 @@ const DEFAULT_NODES: NodeConfig[] = [
     kind: "linux",
     color: "#e3b866",
     subtitle: "Compute · T3 Code",
+    icon: "cloud",
     mode: "ssh",
     host: "aws",
+    docker: true,
     services: ["docker", "t3-code"],
     tailscaleName: "aws",
   },
@@ -49,8 +56,10 @@ const DEFAULT_NODES: NodeConfig[] = [
     kind: "linux",
     color: "#8fd4a4",
     subtitle: "RPi 4B 2GB · Mini Projects",
+    icon: "pi",
     mode: "ssh",
     host: "rpi",
+    docker: true,
     services: ["docker", "ssh"],
     tailscaleName: "rpi",
   },
@@ -61,6 +70,8 @@ const DEFAULT_NODES: NodeConfig[] = [
     kind: "android",
     color: "#74b9ff",
     subtitle: "Tailscale Status Only",
+    icon: "oneplus-12-white",
+    photo: "oneplus-12-white",
     tailscaleName: "oneplus-12",
   },
   {
@@ -70,6 +81,8 @@ const DEFAULT_NODES: NodeConfig[] = [
     kind: "android",
     color: "#ee9a7d",
     subtitle: "Tailscale Status Only",
+    icon: "galaxy-s22-white",
+    photo: "galaxy-s22-white",
     tailscaleName: "galaxy-s22",
   },
 ];
@@ -112,30 +125,46 @@ function loadYaml(): Record<string, unknown> | null {
 }
 
 function asNodes(raw: unknown): NodeConfig[] {
-  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_NODES;
+  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_NODES.map((n) => ({ ...n }));
   return raw.map((item, index) => {
-    const n = item as Partial<NodeConfig>;
-    const fallback = DEFAULT_NODES[index] ?? DEFAULT_NODES[0];
+    const n = item as Partial<NodeConfig> & { kind?: string };
+    const fallback = DEFAULT_NODES[index] ?? DEFAULT_NODES[0]!;
     const id = String(n.id ?? fallback.id);
     const host = n.host ? String(n.host) : undefined;
     const user = n.user ? String(n.user) : undefined;
-    return {
+    const kindRaw = String(n.kind ?? "");
+    const kind = kindRaw === "android" || kindRaw === "phone" ? "android" : "linux";
+    const tailscaleName = n.tailscaleName ? String(n.tailscaleName) : fallback.tailscaleName;
+    const node: NodeConfig = {
       id: isSafeId(id) ? id : fallback.id,
       name: String(n.name ?? fallback.name),
       shortName: String(n.shortName ?? n.name ?? fallback.shortName),
-      kind: n.kind === "android" ? "android" : "linux",
+      kind,
       color: String(n.color ?? fallback.color),
       subtitle: String(n.subtitle ?? fallback.subtitle),
-      mode: n.mode === "local" ? "local" : n.kind === "android" ? undefined : "ssh",
+      mode: n.mode === "local" ? "local" : kind === "android" ? undefined : "ssh",
       host: host && isSafeHost(host) ? host : undefined,
       user: user && isSafeUser(user) ? user : undefined,
       port: n.port != null ? safePort(n.port) : undefined,
       identityFile: n.identityFile && isSafeIdentityFile(String(n.identityFile)) ? String(n.identityFile) : undefined,
       gpu: Boolean(n.gpu),
+      docker: n.docker == null ? kind === "linux" : Boolean(n.docker),
       services: Array.isArray(n.services) ? safeServices(n.services.map(String)) : fallback.services,
-      tailscaleName: n.tailscaleName ?? fallback.tailscaleName,
+      tailscaleName: tailscaleName && isSafeTailscaleMatcher(tailscaleName) ? tailscaleName : fallback.tailscaleName,
     };
+    node.icon = defaultIconFor({ ...node, icon: n.icon, photo: n.photo });
+    node.photo = defaultPhotoFor({ ...node, icon: n.icon, photo: n.photo });
+    return node;
   });
+}
+
+export function loadSeedNodes(): NodeConfig[] {
+  const yaml = loadYaml() ?? {};
+  return asNodes(yaml.nodes);
+}
+
+export function loadInventoryNodes(): NodeConfig[] {
+  return readMachinesFile() ?? loadSeedNodes();
 }
 
 export function loadConfig(): AppConfig {
@@ -167,7 +196,7 @@ export function loadConfig(): AppConfig {
       controlPersist: typeof ssh.controlPersist === "number" ? ssh.controlPersist : 120,
       connectTimeout: typeof ssh.connectTimeout === "number" ? ssh.connectTimeout : 5,
     },
-    nodes: asNodes(yaml.nodes),
+    nodes: loadInventoryNodes(),
   };
 }
 
